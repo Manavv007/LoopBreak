@@ -46,10 +46,10 @@ Fill each row with a date, commit, environment, actual result and a link to reda
 | Evidence | Status |
 |---|---|
 | Solver smoke tests | 5/5 passed on planning baseline 15fcfc7 |
-| Independent small-graph comparison | 23,779 passed on planning baseline. Commit repeatable test before citing in demo. |
-| Jira adapter fixtures and live direction check | Pending |
+| Independent small-graph comparison | 23,779 passed on planning baseline. Reproducible via test/oracle.test.mjs. |
+| Jira adapter fixtures and live direction check | Fixtures passed. Live verification pending |
 | UI keyboard, axe, screenshots and constrained width | Pending |
-| Local solver timing and Jira request counts | Pending |
+| Local solver timing and Jira request counts | See [benchmark and browser evidence](../CODEX.md#performance-and-coverage-checkpoint). Live counts pending |
 | Fresh production installation | Pending |
 | Public English YouTube link and Devpost receipt | Pending |
 

@@ -92,3 +92,28 @@ export function analyze(nodes, edges, protectedIds = []) {
   }
   return { status: 'limit', cycle: initial.cycle, solutions: [] };
 }
+
+// A retained edge u → v lies on a cycle exactly when v can reach u.
+// Cache reachability by start node so parallel edges share the traversal.
+export function cyclicEdgeIds(nodes, edges, removedIds = []) {
+  const removed = new Set(removedIds);
+  const retained = edges.filter(edge => !removed.has(edge.id));
+  const adjacency = new Map(nodes.map(({id}) => [id, []]));
+  for (const {from, to} of retained) {
+    if (!adjacency.has(from) || !adjacency.has(to)) {
+      throw new Error('Cycle analysis requires both endpoints of each link');
+    }
+    adjacency.get(from).push(to);
+  }
+
+  const reachable = new Map();
+  for (const {to} of retained) {
+    if (reachable.has(to)) continue;
+    const visited = new Set([to]);
+    for (const id of visited) {
+      for (const next of adjacency.get(id)) visited.add(next);
+    }
+    reachable.set(to, visited);
+  }
+  return retained.filter(({from, to}) => reachable.get(to).has(from)).map(edge => edge.id);
+}
