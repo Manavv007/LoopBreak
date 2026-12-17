@@ -1,0 +1,6 @@
+body { margin:0; }
+.lb-shell { font:14px/1.5 system-ui,sans-serif; color:var(--ds-text,#172b4d); background:var(--ds-surface,#fff); padding:14px; overflow-wrap:anywhere; }
+.lb-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.lb-bar h1 { font-size:20px; margin:0 auto 0 0; }
+.lb-bar strong { color:var(--ds-text-brand,#0052cc); }
+.lb-bar button { font:inherit; border:none; border-radius:5px; background:var(--ds-background-brand-bold,#0052cc); color:var(--ds-text-inverse,#fff); padding:7px 12px; cursor:pointer; }

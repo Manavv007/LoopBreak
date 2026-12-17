@@ -28,7 +28,7 @@ export type AlternativesProps = {
   protectedEdges: readonly Link[];
   isPreviewing: boolean;
   hasEdges: boolean;
-  previewButtonRef: RefObject<HTMLButtonElement | null>;
+  previewButtonRef: RefObject<HTMLButtonElement>;
   onSelectCandidate: (candidateKey: string) => void;
   onEnterPreview: () => void;
   onExitPreview: () => void;

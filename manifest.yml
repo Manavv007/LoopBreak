@@ -1,0 +1,14 @@
+modules:
+  jira:issuePanel:
+    - key: loopbreak-panel
+      resource: panel
+      title: LoopBreak
+resources:
+  - key: panel
+    path: dist
+permissions:
+  scopes:
+    - read:jira-work
+app:
+  runtime:
+    name: nodejs24.x
