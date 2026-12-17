@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+import { createServer, type ViteDevServer } from 'vite';
+import { resolve } from 'node:path';
+
+let server: ViteDevServer;
+let origin: string;
+test.beforeAll(async () => {
+  server = await createServer({
+    resolve: {alias: {'@forge/bridge': resolve('e2e/bridge.fixture.mjs')}},
+    server: {host:'127.0.0.1',port:4317},
+  });
+  await server.listen();
+  origin = server.resolvedUrls!.local[0];
+});
+test.afterAll(async () => { await server?.close(); });
+
+const pairs = [[1,2],[2,3],[3,1],[2,4],[4,1],[3,5]];
+function issue(id: number) {
+  const issuelinks = pairs.filter(pair => pair.includes(id)).map(([a,b]) => ({
+    id: String(10*a + b),
+    type: {outward:'blocks', inward:'is blocked by'},
+    [a === id ? 'outwardIssue' : 'inwardIssue']: {key:'LB-' + (a === id ? b : a)},
+  }));
+  return {key:'LB-' + id, fields:{summary:'Synthetic task ' + id, issuelinks}};
+}
+
+test('embedded scan reads five issues once and computes previews locally', async ({page}) => {
+  const reads: string[] = [];
+  await page.route('**/rest/api/3/issue/**', route => {
+    const request = route.request();
+    const key = new URL(request.url()).pathname.split('/').pop()!;
+    reads.push(request.method() + ' ' + key);
+    return route.fulfill({json:issue(Number(key.slice(3)))});
+  });
+  await page.setContent('<iframe width="800" height="750" src="' + origin + '"></iframe>');
+  const panel = page.frameLocator('iframe');
+  await expect(panel.getByText(/5 issues · 6 links · Visible/)).toBeVisible();
+  const expected = [1,2,3,4,5].map(n => 'GET LB-' + n);
+  expect(reads.sort()).toEqual(expected);
+  // The diagnostic panel is replaced when the interface branch lands.
+  if (await panel.locator('.lb-diagnostic').count()) {
+    const lock = (from: number, to: number) => panel.getByRole('checkbox', {name: new RegExp('LB-' + from + '.*LB-' + to)});
+    await lock(1, 2).check();
+    await expect(panel.getByText('Minimum changes: 2')).toBeVisible();
+    await lock(2, 3).check();
+    await lock(3, 1).check();
+    await expect(panel.getByText('Protected links form a loop')).toBeVisible();
+    expect(reads.sort()).toEqual(expected);
+  }
+  await panel.getByRole('button',{name:'Try example'}).click();
+  await expect(panel.getByText('Practice',{exact:true})).toBeVisible();
+  await panel.getByRole('button',{name:'Scan Jira'}).click();
+  await expect(panel.getByText(/5 issues · 6 links · Visible/)).toBeVisible();
+  expect(reads.sort()).toEqual([...expected,...expected].sort());
+});
+
+test('switching to practice discards a delayed Jira response', async ({page}) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route('**/rest/api/3/issue/**', async route => {
+    calls++;
+    await gate;
+    await route.fulfill({json:issue(1)});
+  });
+  await page.setContent('<iframe src="' + origin + '"></iframe>');
+  const panel = page.frameLocator('iframe');
+  await expect.poll(() => calls).toBe(1);
+  await panel.getByRole('button',{name:'Try example'}).click();
+  const done = page.waitForResponse('**/rest/api/3/issue/**');
+  release();
+  await (await done).finished();
+  await expect(panel.getByText(/Sample data/)).toBeVisible();
+  expect(calls).toBe(1);
+});
