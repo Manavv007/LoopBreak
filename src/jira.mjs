@@ -1,4 +1,4 @@
-export async function scanJira(requestJira, rootKey) {
+export async function scanJira(requestJira, rootKey, current = () => true) {
   const nodes = new Map();
   const edges = new Map();
   const gaps = new Set();
@@ -6,6 +6,7 @@ export async function scanJira(requestJira, rootKey) {
   const scheduled = new Set([rootKey]);
 
   for (const { key, depth } of queue) {
+    if (!current()) break;
     let issue;
     try {
       const response = await requestJira(
