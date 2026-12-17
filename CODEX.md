@@ -59,7 +59,7 @@ The current engine finds a directed cycle by DFS, tests compulsory edges separat
 | Seeded fast-check graphs, up to 6 nodes | Include isolated nodes, parallel edges and shuffled arrays. Save failing seed, path and minimized case. |
 | Hard cases | Four independent loops → limit. Mandatory self-loop → impossible. Duplicate IDs or missing endpoints → explicit input error. |
 
-- [ ] Commit the oracle test. Verify every solution contains all nodes once, orders every retained edge forward and removes only existing unlocked edges. Verify input immutability.
+- [x] Commit the oracle test. Verify every solution contains all nodes once, orders every retained edge forward and removes only existing unlocked edges. Verify input immutability.
 - [ ] Add scanner tests for reverse discovery, duplicate observations, missing fields, inaccessible targets, boundary nodes, HTTP failure, stale responses and renamed issue keys.
 - [ ] Add a pure helper to classify edges belonging to any cycle for UI highlighting. A link u → v is cyclic if v can reach u. At this scale a traversal per edge is acceptable. Publish its API before the UI depends on it. Until then highlight the witness only.
 
@@ -70,4 +70,12 @@ The current engine finds a directed cycle by DFS, tests compulsory edges separat
 - [ ] Time 30 repeated local solves per named case after warm-up. Record median, p95, device and graph size. Separate request latency. Target p95 below 500 ms on supported examples. Move computation to a bundled worker only if measurements warrant it and CSP permits it.
 - [ ] Test fresh installation and fill [the release evidence table](docs/RELEASE.md). Record exact commit, commands, failures, remaining risks and next action here.
 
-**Resume point** · C1, shared build checkpoint. The scanner is already present on codex/forge. Preserve its history when importing the plans.
+
+## 17 December · implementation checkpoint
+
+- Shared build 2be49f4 on main. React 18.3 matches the current Atlaskit peer requirements. The shell loads the named LoopBreakPanel export from src/ui/index.tsx when present. A plain diagnostic panel supports the solver until UI integration.
+- Clean npm install from lock, typecheck and production build passed. 15 Node tests passed, including 23,779 exhaustive ordering checks and 200 generated cases. Seven scanner tests use mocked HTTP responses.
+- Chromium standalone preview passed a 320 px width check and axe scan. Repeat on the merged UI and inside Jira.
+- Forge CLI installed in the isolated build environment. No authenticated Forge account or registered app ID was available. Full lint, live two-way link test and independent installation remain pending.
+
+**Resume point** · Follow README.md on the owner's workstation. Review the UI PR and rerun the release checks against the combined revision.
