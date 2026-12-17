@@ -13,7 +13,7 @@ npm run dev
 
 Open the displayed URL in a browser tab. Protect the checkout screen → finalize checkout fields link. The minimum changes from one to two. Also protect B → C and C → A to produce a mandatory loop. Reset to try again.
 
-The build automatically uses the named LoopBreakPanel export from src/ui/index.tsx when present. Until the UI branch lands a diagnostic view provides the same solver and sample data.
+The app mounts LoopBreakPanel from src/ui/index.tsx. Both practice and Jira modes use the same solver and UI.
 
 ## Verify
 

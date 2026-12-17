@@ -7,6 +7,7 @@ let origin: string;
 test.beforeAll(async () => {
   server = await createServer({
     resolve: {alias: {'@forge/bridge': resolve('e2e/bridge.fixture.mjs')}},
+    optimizeDeps: {include: ['lucide-react','@xyflow/react','@dagrejs/dagre']},
     server: {host:'127.0.0.1',port:4317},
   });
   await server.listen();
@@ -37,16 +38,15 @@ test('embedded scan reads five issues once and computes previews locally', async
   await expect(panel.getByText(/5 issues · 6 links · Visible/)).toBeVisible();
   const expected = [1,2,3,4,5].map(n => 'GET LB-' + n);
   expect(reads.sort()).toEqual(expected);
-  // The diagnostic panel is replaced when the interface branch lands.
-  if (await panel.locator('.lb-diagnostic').count()) {
-    const lock = (from: number, to: number) => panel.getByRole('checkbox', {name: new RegExp('LB-' + from + '.*LB-' + to)});
-    await lock(1, 2).check();
-    await expect(panel.getByText('Minimum changes: 2')).toBeVisible();
-    await lock(2, 3).check();
-    await lock(3, 1).check();
-    await expect(panel.getByText('Protected links form a loop')).toBeVisible();
-    expect(reads.sort()).toEqual(expected);
-  }
+  const headline = panel.locator('.lb-summary-headline');
+  await expect(headline).toHaveText('1 dependency to revisit');
+  const lock = (from: number, to: number) => panel.getByRole('checkbox', {name: new RegExp('LB-' + from + '.*LB-' + to)});
+  await lock(1, 2).check();
+  await expect(headline).toHaveText('2 dependencies to revisit');
+  await lock(2, 3).check();
+  await lock(3, 1).check();
+  await expect(headline).toHaveText('These protected links form a loop');
+  expect(reads.sort()).toEqual(expected);
   await panel.getByRole('button',{name:'Try example'}).click();
   await expect(panel.getByText('Practice',{exact:true})).toBeVisible();
   await panel.getByRole('button',{name:'Scan Jira'}).click();

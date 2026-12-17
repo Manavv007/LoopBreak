@@ -82,10 +82,34 @@ Named export `LoopBreakPanel` in `src/ui/index.tsx` receives `{ snapshot }` as s
 
 ## A4 · Evidence required for handoff
 
-- [ ] Keyboard-only scripted flow from practice to protect, compare, preview, reset. Check focus after each conditional region disappears.
-- [ ] Playwright interactions using accessible roles and labels. Capture fixed-size screenshots with animations disabled after graph layout settles. Include narrow, dark, incomplete and impossible states.
-- [ ] Run axe on initial and expanded states. Manually check labels, focus order, zoom and graph alternatives. Document anything automated checks miss.
+- [x] Keyboard-only scripted flow from practice to protect, compare, preview, reset. Check focus after each conditional region disappears.
+- [x] Playwright interactions using accessible roles and labels. Capture fixed-size screenshots with animations disabled after graph layout settles. Include narrow, dark, incomplete and impossible states.
+- [x] Run axe on initial and expanded states. Manually check labels, focus order, zoom and graph alternatives. Document anything automated checks miss.
 - [ ] Rehearse inside Jira with Codex. If iframe layout fails, prioritize the complete relationship list and simulation flow.
 - [ ] Attach synthetic screenshots or a short video to the PR. Document install commands, commit, browser, tested sizes and any untested state. Keep real Jira data out of public screenshots.
 
-**Resume point** · A1. No UI implementation has been verified. Record the next action here whenever work pauses.
+## Progress and verification log
+
+- **Completed work (`src/ui/`)**:
+  - `src/ui/contracts.ts` & `src/ui/shims.d.ts`: Typed `PLAN.md` contracts (`Task`, `Link`, `Snapshot`, `PanelProps`, `Result`, `Solution`) and ambient module declarations for `../core.mjs` and `../sample.mjs` pending Codex's `src/contracts.ts` and root build checkpoint.
+  - `src/ui/model.ts` & `src/ui/model.test.mjs`: Pure view-model transformations (deterministic lock normalization, sorted removed-ID candidate identity, witness chain formatting, parallel/reciprocal/self-loop edge classification, scoped result copy, polite live-region announcements).
+  - `src/ui/layout.ts`: Deterministic `@dagrejs/dagre` layout (`LR` for `>= 840 px`, `TB` for `< 840 px`) computed once per snapshot revision and width bucket while excluding self-loops from Dagre rank assignment and preserving original edge directions.
+  - `src/ui/DependencyGraph.tsx`: Controlled `@xyflow/react` diagram with read-only `TaskNode`, `DependencyEdge` (curved back-edges, parallel/reciprocal lane offsets, explicit self-loops, arrowheads, semantic states), Fit/Zoom controls, attribution retained, and scroll-hijack disabled (`zoomOnScroll={false}`, `panOnScroll={false}`).
+  - `src/ui/RelationshipList.tsx`: Accessible native checkbox protection controls, full wrapped titles with always-visible endpoint keys, and cross-highlighting with the diagram.
+  - `src/ui/Alternatives.tsx`: Equal-minimum radio options (up to 3), Simulation execution-order preview with `Restore original view` and `Reset`, direct `Unlock` buttons in protected-loop state, acyclic sequence view, and search-limit guidance.
+  - `src/ui/index.tsx` & `src/ui/panel.css`: Named `LoopBreakPanel` export with revision-scoped state reset, Atlassian Design System tokens + light/dark fallbacks, `@container` responsive breakpoints (`>= 840`, `520–839`, `320–519 px`), focus preservation across conditional transitions and resizes, and `prefers-reduced-motion` support.
+- **Completed checks (verified after final edits)**:
+  - `node --test test/core.test.mjs src/ui/model.test.mjs`: **9/9 passed** (5 core solver tests + 4 UI model tests).
+  - External verification harness (`scratch/ui-harness/`, outside repo to keep root lockfile untouched):
+    - `tsc --noEmit` (strict TypeScript): **0 errors**.
+    - `vite build` (`vite 6.4.6`, React 19, `@xyflow/react` 12.6, `@dagrejs/dagre` 1.1.4, `lucide-react` 0.511): **succeeded**.
+    - Playwright Chromium `160.0.8195.19` E2E + `@axe-core/playwright`: **0 critical/serious/moderate violations** across Practice initial (`1024 px`), Preview simulation (`1024 px`), Protected triangle impossible state (`1024 px`), Dark mode (`1024 px`), Jira acyclic with coverage gaps (`1024 px`), 4-self-loop limit (`1024 px`), and Narrow (`320 px`); verified zero console/page errors, XSS markup escaping, revision-bump reset, resize focus stability across `1024`/`768`/`480`/`320 px`, and `<= 1 px` horizontal overflow including `200%` zoom (`512 px` width).
+    - Visual inspection of 7 fixed-size screenshots (`01-practice-initial.png` through `07-narrow-320.png`).
+  - **What automated checks do not cover**: Live Forge iframe rendering, `view.theme.enable()` host token injection inside a real Jira Cloud site, and live `scanJira` snapshots (pending Codex's shared build checkpoint & Forge shell).
+- **Blockers & dependency requests for Codex**:
+  - Pending shared build checkpoint on `main`: `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.*`, `src/contracts.ts`, and `src/core.d.ts` (or `allowJs` typed wrapper).
+  - Requested runtime packages for `src/ui/`: `react@^19.0.0`, `react-dom@^19.0.0`, `@xyflow/react@^12.6.0`, `@dagrejs/dagre@^1.1.4`, `lucide-react@^0.511.0` (plus dev types `@types/react`, `@types/react-dom`, `playwright`, `@axe-core/playwright`).
+- **Resume point / Next actions**:
+  1. Wait for Codex to merge the shared package shell and `src/contracts.ts` into `main` (and open/merge PR for `antigravity/ui` after shell lands per `AGENTS.md` order: shell first, UI second).
+  2. Merge `main` into `antigravity/ui`, replace `src/ui/contracts.ts` types with re-export from `../contracts` (and drop `shims.d.ts` if Codex provides `src/core.d.ts`), and run `npm ci`, `npm test`, `npm run typecheck`, `npm run build`, and `npm run test:e2e`.
+  3. Rehearse inside the Forge Jira issue panel with Codex and attach final synthetic screenshots / walkthrough video to the PR.
