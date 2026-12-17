@@ -1,10 +1,73 @@
-# Codex implementation plan
+# Codex · Engineering and integration
 
-Branch codex/forge. Own src/core.mjs, src/sample.mjs, tests, the Jira adapter, package config, Forge manifest and integration guide.
+[Master plan and types](PLAN.md) · [Tools](docs/TOOLS.md) · [Release](docs/RELEASE.md)
 
-- [x] Define the shared solver interface.
-- [x] Implement the bounded solver and publish fixtures.
-- [ ] Add the Forge issue-panel manifest and browser build.
-- [ ] Use Forge Bridge to read current-user context and issue links. Deduplicate by link ID, orient standard Blocks links and limit discovery to four hops and 20 visible issues.
-- [ ] Merge the UI and run the live test on an authorized Jira development site.
-- [ ] Validate the production install link and prepare submission assets.
+**Branch** `codex/forge` · **Own** root build files, manifest, shell, contracts, engine, Jira adapter, CI, integration tests and release guide. Antigravity owns `src/ui/` including its component tests. Merge shared build files first so the UI branch can consume them.
+
+## Current handoff
+
+- [x] Sample, solver and five Node tests on main.
+- [x] Initial `scanJira(requestJira, rootKey)` on the Codex branch. It scans sequentially, matches English descriptions and returns nodes, edges and gaps.
+- [ ] All evidence below. The early adapter check used mock data. Real installation remains pending.
+
+## C1 · First 90 minutes
+
+| Minutes | Action | Proof or fallback |
+|---|---|---|
+| 0–15 | Confirm Node 24.22.1+ on the 24.x line, Forge CLI login, authorized development site, issue linking and site permissions. Check existing registration before creating one. | Capture versions and site capability, excluding credentials. If provisioning stalls, continue with mocks. |
+| 15–35 | Create the shared Vite shell with React and strict TypeScript. Keep the working .mjs engine. Add typed declarations or a checked wrapper matching PLAN.md. | Commit package.json, npm lockfile, tsconfig, minimal shell and sample preview. Publish this checkpoint for Antigravity first. |
+| 35–55 | Build the Forge resource, register the app once on the owner's account, lint, deploy development and install. | A real issue panel displays its current issue key. An app ID must come from Forge registration. |
+| 55–75 | Create A blocks B. Read each endpoint. Confirm one normalized A → B link with a stable ID, from either starting issue. | Verify an unrelated link is excluded. If direction differs, inspect both endpoint labels before adapting. |
+| 75–90 | Add C and D with B → C, C → A, B → D and D → A. | Five edges. Verify AB alone breaks both loops, then protect AB. Capture a redacted run. |
+
+### Shared build checkpoint
+
+- Runtime packages: React, React DOM, @forge/bridge, @xyflow/react, @dagrejs/dagre and lucide-react. Include only imported packages. Dev tools: TypeScript, React types, Vite React plugin, Vite, fast-check, Playwright and @axe-core/playwright. Pin compatible releases via a committed lockfile. Agree on any needed layout types.
+- Provide `npm run dev` for practice mode, `npm test` for Node tests, `npm run typecheck`, `npm run build` and `npm run test:e2e`. These are planned scripts. Until this lands use `node --test test/core.test.mjs`.
+- Use Vite base `./`, output `dist/` and a root index.html. Verify a production build served below a nested path, including fonts, CSS and icons. Keep Bridge initialization out of standalone practice mode. Live failure must offer an explicit Practice button.
+- Build a separate integration PR after the shared checkpoint. Until the UI export lands, the shell can render an internal text diagnostic outside src/ui/. Replace it at integration. Never rely on a second agent's uncommitted files.
+
+## C2 · Forge boundary and read policy
+
+| Manifest item | Requirement |
+|---|---|
+| Module | `jira:issuePanel`, stable key, LoopBreak title and local resource. Start with automatic height. |
+| Resource | Static build directory containing index.html. No remote backend. |
+| Jira scope | `read:jira-work` only. Current-user calls through @forge/bridge. |
+| Security | Bundle assets locally. Inspect actual CSP violations before enabling any additional content permission. Keep scripts local and avoid unsafe evaluation. |
+| Context | Read `view.getContext()` and validate `extension.issue.key`. Enable `view.theme.enable()` in the Forge shell. Context identifies a starting issue. Jira enforces access. |
+
+Fetch `GET /rest/api/3/issue/{encodedKey}?fields=summary,issuelinks`. Preserve each Jira link ID. Outward “blocks” means current → other. Inward “is blocked by” means other → current. Check parallel links by ID. If descriptions are customized, show the supported relation and avoid guessing direction. A site may silently omit restricted links.
+
+1. Start breadth-first at depth zero. Discover both directions, including the fourth hop. Cap scheduling at 20 unique issue keys. Keep known links among already scheduled nodes at the boundary.
+2. Test sequential latency first. If measured latency is poor, fetch at most three per batch with a level barrier. Keep stable ordering and deduplicate before scheduling.
+3. Preserve HTTP status categories. Root failure shows a retryable panel error. Linked 403/404 yields a generic coverage gap, with no hidden titles. Treat a missing link field differently from an empty array.
+4. On 429 respect Retry-After. Retry an idempotent read once only if the delay fits the time budget. Otherwise show retry guidance. Cap retries on 5xx and never spin on permission errors.
+5. Snapshot requests carry a generation number. Stop scheduling stale work after source change. Check generation again before committing success or error. A refresh discards obsolete locks.
+6. Keep visible labels as escaped text. Avoid raw response logs, credentials, local storage and arbitrary HTML. Exercise a summary containing markup in a fixture.
+
+## C3 · Correctness before optimization
+
+The current engine finds a directed cycle by DFS, tests compulsory edges separately and branches on removable links in the witness. Every solution must remove at least one of those links. Increasing depth establishes minimality once all smaller depths have been exhausted. Stop after three tied answers, depth three or 4,000 inspected states. Distinguish “limit” from a proven mandatory cycle.
+
+**Independent oracle** · For each permutation of task IDs, count links running backward or to self. Reject orders violating protected links. The smallest remaining count is the reference minimum. This uses an independent method from the solver.
+
+| Corpus | Expected property |
+|---|---|
+| Every 3-node directed graph with self-links, each pair absent, flexible or protected | 3⁹ = 19,683 cases. Compare statuses and minimum cardinality. |
+| Every 4-node directed graph without self-links, absent or flexible | 2¹² = 4,096 cases. Validate every returned order and removal set. |
+| Seeded fast-check graphs, up to 6 nodes | Include isolated nodes, parallel edges and shuffled arrays. Save failing seed, path and minimized case. |
+| Hard cases | Four independent loops → limit. Mandatory self-loop → impossible. Duplicate IDs or missing endpoints → explicit input error. |
+
+- [ ] Commit the oracle test. Verify every solution contains all nodes once, orders every retained edge forward and removes only existing unlocked edges. Verify input immutability.
+- [ ] Add scanner tests for reverse discovery, duplicate observations, missing fields, inaccessible targets, boundary nodes, HTTP failure, stale responses and renamed issue keys.
+- [ ] Add a pure helper to classify edges belonging to any cycle for UI highlighting. A link u → v is cyclic if v can reach u. At this scale a traversal per edge is acceptable. Publish its API before the UI depends on it. Until then highlight the witness only.
+
+## C4 · Integration and evidence
+
+- [ ] Connect `LoopBreakPanel` to snapshot data. Confirm locks make zero Jira requests. Capture network counts on a cold scan and after three lock changes.
+- [ ] GitHub Actions on pull requests, read-only contents permission. Clean npm install from lock, Node tests, typecheck, production build, Chromium smoke and accessibility checks. Use synthetic data only. Keep account-bound Forge deployment manual.
+- [ ] Time 30 repeated local solves per named case after warm-up. Record median, p95, device and graph size. Separate request latency. Target p95 below 500 ms on supported examples. Move computation to a bundled worker only if measurements warrant it and CSP permits it.
+- [ ] Test fresh installation and fill [the release evidence table](docs/RELEASE.md). Record exact commit, commands, failures, remaining risks and next action here.
+
+**Resume point** · C1, shared build checkpoint. The scanner is already present on codex/forge. Preserve its history when importing the plans.
