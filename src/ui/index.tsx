@@ -13,7 +13,7 @@ import {
   Info,
   Network,
 } from 'lucide-react';
-import { analyze } from '../core.mjs';
+import { analyze, cyclicEdgeIds } from '../core.mjs';
 import type { PanelProps } from './contracts';
 import type { LayoutDirection } from './layout';
 import {
@@ -24,6 +24,8 @@ import {
   buildTaskMap,
   buildWitnessSteps,
   classifyEdges,
+  computeGraphMetrics,
+  inspectNodeConnections,
   normalizeProtectedIds,
   resolveCandidate,
   type LockDelta,
@@ -68,10 +70,13 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
   const [protectedIds, setProtectedIds] = useState<string[]>([]);
   const [selectedCandidateKey, setSelectedCandidateKey] = useState<string | null>(null);
   const [isPreviewing, setIsPreviewing] = useState(false);
+  const [isGraphExpanded, setIsGraphExpanded] = useState(false);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [lockDelta, setLockDelta] = useState<LockDelta | null>(null);
   const [highlightedEdgeId, setHighlightedEdgeId] = useState<string | null>(null);
   const [showNarrowGraph, setShowNarrowGraph] = useState(false);
   const [widthBucket, setWidthBucket] = useState<WidthBucket>('wide');
+  const [panelWidth, setPanelWidth] = useState<number>(1024);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>(detectColorMode);
 
   // Reset all simulation/lock/selection state synchronously when snapshot revision or dataset changes.
@@ -80,6 +85,7 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     setProtectedIds([]);
     setSelectedCandidateKey(null);
     setIsPreviewing(false);
+    setSelectedNodeId(null);
     setLockDelta(null);
     setHighlightedEdgeId(null);
   }
@@ -90,6 +96,7 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     if (!el || typeof ResizeObserver === 'undefined') return;
     const updateBucket = (width: number) => {
       if (width <= 0) return;
+      setPanelWidth((prev) => (Math.abs(prev - width) < 24 ? prev : width));
       const next = getWidthBucket(width);
       setWidthBucket((prev) => (prev === next ? prev : next));
     };
@@ -136,9 +143,28 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     [snapshot.nodes, snapshot.edges, normalizedProtectedIds],
   );
 
+  // Full cycle membership on the original graph.
+  const originalCyclicIds = useMemo(
+    () => cyclicEdgeIds(snapshot.nodes, snapshot.edges, []),
+    [snapshot.nodes, snapshot.edges],
+  );
+
+  const originalMetrics = useMemo(
+    () => computeGraphMetrics(snapshot.nodes, snapshot.edges, originalCyclicIds, []),
+    [snapshot.nodes, snapshot.edges, originalCyclicIds],
+  );
+
   const options = useMemo(
-    () => buildCandidateOptions(result.solutions, edgeMap, nodeMap),
-    [result.solutions, edgeMap, nodeMap],
+    () =>
+      buildCandidateOptions(
+        snapshot.nodes,
+        snapshot.edges,
+        result.solutions,
+        edgeMap,
+        nodeMap,
+        cyclicEdgeIds,
+      ),
+    [snapshot.nodes, snapshot.edges, result.solutions, edgeMap, nodeMap],
   );
 
   const resolvedSolution = useMemo(
@@ -160,24 +186,44 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     return activeOption.solution.removed;
   }, [result.status, activeOption]);
 
+  // Recompute remaining cyclic edges using cyclicEdgeIds during simulation preview.
+  const activeCyclicIds = useMemo(() => {
+    if (!isPreviewing) return originalCyclicIds;
+    return cyclicEdgeIds(snapshot.nodes, snapshot.edges, proposedRemovalIds);
+  }, [isPreviewing, originalCyclicIds, snapshot.nodes, snapshot.edges, proposedRemovalIds]);
+
+  const activeMetrics = useMemo(
+    () =>
+      computeGraphMetrics(
+        snapshot.nodes,
+        snapshot.edges,
+        activeCyclicIds,
+        isPreviewing ? proposedRemovalIds : [],
+      ),
+    [snapshot.nodes, snapshot.edges, activeCyclicIds, isPreviewing, proposedRemovalIds],
+  );
+
+  const readyTaskIdsInPreview = useMemo(
+    () => new Set(activeMetrics.readyTaskIds),
+    [activeMetrics.readyTaskIds],
+  );
+
   const edgeMetaById = useMemo(
-    () => classifyEdges(snapshot.edges, result, normalizedProtectedIds, proposedRemovalIds),
-    [snapshot.edges, result, normalizedProtectedIds, proposedRemovalIds],
+    () =>
+      classifyEdges(
+        snapshot.edges,
+        result,
+        activeCyclicIds,
+        normalizedProtectedIds,
+        proposedRemovalIds,
+      ),
+    [snapshot.edges, result, activeCyclicIds, normalizedProtectedIds, proposedRemovalIds],
   );
 
   const witnessSteps = useMemo(
     () => buildWitnessSteps(result.cycle, edgeMap, nodeMap, protectedSet),
     [result.cycle, edgeMap, nodeMap, protectedSet],
   );
-
-  const witnessNodeIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const step of witnessSteps) {
-      ids.add(step.fromTask.id);
-      ids.add(step.toTask.id);
-    }
-    return ids;
-  }, [witnessSteps]);
 
   const protectedEdges = useMemo(
     () =>
@@ -187,9 +233,22 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     [normalizedProtectedIds, edgeMap],
   );
 
+  const nodeInspection = useMemo(() => {
+    if (!selectedNodeId) return null;
+    return inspectNodeConnections(selectedNodeId, snapshot.edges, nodeMap, edgeMetaById);
+  }, [selectedNodeId, snapshot.edges, nodeMap, edgeMetaById]);
+
   const summary = useMemo(
-    () => buildResultSummary(snapshot, result, normalizedProtectedIds, edgeMap, lockDelta),
-    [snapshot, result, normalizedProtectedIds, edgeMap, lockDelta],
+    () =>
+      buildResultSummary(
+        snapshot,
+        result,
+        normalizedProtectedIds,
+        edgeMap,
+        lockDelta,
+        originalMetrics,
+      ),
+    [snapshot, result, normalizedProtectedIds, edgeMap, lockDelta, originalMetrics],
   );
 
   const liveAnnouncement = useMemo(
@@ -225,7 +284,6 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
       setSelectedCandidateKey(null);
       setIsPreviewing(false);
 
-      // If unlocking resolves an impossible loop, the inline Unlock button disappears; keep focus anchored.
       if (wasProtected && result.status === 'impossible') {
         focusSummaryHeading();
       }
@@ -263,7 +321,8 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     focusSummaryHeading();
   }, [focusSummaryHeading]);
 
-  const layoutDirection: LayoutDirection = widthBucket === 'wide' ? 'LR' : 'TB';
+  const layoutDirection: LayoutDirection =
+    widthBucket === 'wide' && (panelWidth >= 1120 || isGraphExpanded) ? 'LR' : 'TB';
   const layoutKey = `${snapshotIdentity}:${layoutDirection}:${snapshot.nodes.length}:${snapshot.edges.length}`;
 
   const showDiagramByDefault = widthBucket !== 'narrow';
@@ -272,19 +331,17 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
   return (
     <div
       ref={panelRef}
-      className={`lb-panel lb-theme-${colorMode}`}
+      className={`lb-panel lb-theme-${colorMode} ${isGraphExpanded ? 'is-graph-expanded' : ''}`}
       data-color-mode={colorMode}
       data-width-bucket={widthBucket}
     >
-      {/* Single quiet polite live region for state announcements */}
       <div className="lb-sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </div>
 
-      {/* Persistent coverage gap warning above the result even when acyclic */}
       {snapshot.gaps.length > 0 && (
         <div className="lb-banner lb-banner-warning" role="status">
-          <AlertTriangle size={16} className="lb-banner-icon" aria-hidden="true" />
+          <AlertTriangle size={15} className="lb-banner-icon" aria-hidden="true" />
           <div className="lb-banner-content">
             <p className="lb-banner-title">Partial coverage — results apply within visible links</p>
             <ul className="lb-banner-list">
@@ -296,33 +353,56 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
         </div>
       )}
 
-      {/* Result summary bar */}
+      {/* Compact decision header */}
       <header
         className={`lb-summary-card lb-tone-${summary.tone}`}
         aria-labelledby={summaryHeadingId}
       >
-        <div className="lb-summary-top">
-          <div className="lb-summary-badges">
-            <span className="lb-badge lb-badge-scope">
-              <Info size={11} aria-hidden="true" />
-              {summary.scopeBadge}
-            </span>
-            <span className="lb-summary-meta">{summary.scopeDetail}</span>
+        <div className="lb-summary-main">
+          <div className="lb-summary-copy">
+            <div className="lb-summary-kicker">
+              <span className="lb-badge lb-badge-scope">
+                <Info size={11} aria-hidden="true" />
+                {summary.scopeBadge}
+              </span>
+              {isPreviewing && (
+                <span className="lb-badge lb-badge-simulation">Simulation</span>
+              )}
+            </div>
+            <h1
+              id={summaryHeadingId}
+              ref={summaryHeadingRef}
+              tabIndex={-1}
+              className="lb-summary-headline"
+            >
+              {summary.headline}
+            </h1>
+            <p className="lb-summary-detail">{summary.detail}</p>
           </div>
-          {isPreviewing && (
-            <span className="lb-badge lb-badge-simulation">Simulation</span>
+
+          {snapshot.edges.length > 0 && (
+            <dl className="lb-metrics-bar" aria-label="Graph state metrics">
+              <div className="lb-metric">
+                <dt>In loops</dt>
+                <dd className={activeMetrics.cyclicLinkCount === 0 ? 'is-good' : 'is-danger'}>
+                  {activeMetrics.loopTaskCount}/{activeMetrics.totalTasks} tasks
+                </dd>
+              </div>
+              <div className="lb-metric">
+                <dt>Circular links</dt>
+                <dd className={activeMetrics.cyclicLinkCount === 0 ? 'is-good' : 'is-danger'}>
+                  {activeMetrics.cyclicLinkCount}/{activeMetrics.totalLinks}
+                </dd>
+              </div>
+              <div className="lb-metric">
+                <dt>Ready to start</dt>
+                <dd className={activeMetrics.readyTaskCount > 0 ? 'is-good' : ''}>
+                  {activeMetrics.readyTaskCount}
+                </dd>
+              </div>
+            </dl>
           )}
         </div>
-
-        <h1
-          id={summaryHeadingId}
-          ref={summaryHeadingRef}
-          tabIndex={-1}
-          className="lb-summary-headline"
-        >
-          {summary.headline}
-        </h1>
-        <p className="lb-summary-detail">{summary.detail}</p>
 
         {widthBucket === 'narrow' && snapshot.nodes.length > 0 && (
           <div className="lb-narrow-graph-toggle">
@@ -345,8 +425,8 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
         )}
       </header>
 
-      {/* Responsive decision workspace */}
-      <div className="lb-workspace">
+      {/* Primary workspace */}
+      <div className={`lb-workspace ${isGraphExpanded ? 'is-expanded' : ''}`}>
         <div
           id={narrowGraphId}
           className={`lb-workspace-diagram ${diagramVisible ? 'is-visible' : 'is-collapsed'}`}
@@ -357,51 +437,60 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
               edges={snapshot.edges}
               rootKey={snapshot.rootKey}
               edgeMetaById={edgeMetaById}
-              witnessNodeIds={witnessNodeIds}
+              activeLoopTaskIds={activeMetrics.loopTaskIds}
+              readyTaskIdsInPreview={readyTaskIdsInPreview}
               previewOrder={activeOption?.solution.order ?? result.solutions[0]?.order ?? null}
               isPreviewing={isPreviewing}
+              isExpanded={isGraphExpanded}
+              onToggleExpand={() => setIsGraphExpanded((prev) => !prev)}
               layoutDirection={layoutDirection}
               layoutKey={layoutKey}
               highlightedEdgeId={highlightedEdgeId}
+              selectedNodeId={selectedNodeId}
+              nodeInspection={nodeInspection}
               colorMode={colorMode}
               onHighlightEdge={setHighlightedEdgeId}
+              onSelectNode={setSelectedNodeId}
             />
           )}
         </div>
 
-        <div className="lb-workspace-decisions">
-          <Alternatives
-            result={result}
-            rootKey={snapshot.rootKey}
-            nodeMap={nodeMap}
-            options={options}
-            activeOption={activeOption}
-            witnessSteps={witnessSteps}
-            protectedEdges={protectedEdges}
-            isPreviewing={isPreviewing}
-            hasEdges={snapshot.edges.length > 0}
-            previewButtonRef={previewButtonRef}
-            onSelectCandidate={handleSelectCandidate}
-            onEnterPreview={handleEnterPreview}
-            onExitPreview={handleExitPreview}
-            onResetAll={handleResetAll}
-            onUnlockEdge={handleToggleProtect}
-            onHighlightEdge={setHighlightedEdgeId}
-          />
-        </div>
+        <aside className="lb-workspace-rail" aria-label="Decision and relationship controls">
+          <div className="lb-decision-shell">
+            <Alternatives
+              result={result}
+              rootKey={snapshot.rootKey}
+              nodeMap={nodeMap}
+              options={options}
+              activeOption={activeOption}
+              originalMetrics={originalMetrics}
+              activeMetrics={activeMetrics}
+              witnessSteps={witnessSteps}
+              protectedEdges={protectedEdges}
+              isPreviewing={isPreviewing}
+              hasEdges={snapshot.edges.length > 0}
+              previewButtonRef={previewButtonRef}
+              onSelectCandidate={handleSelectCandidate}
+              onEnterPreview={handleEnterPreview}
+              onExitPreview={handleExitPreview}
+              onResetAll={handleResetAll}
+              onUnlockEdge={handleToggleProtect}
+              onHighlightEdge={setHighlightedEdgeId}
+              onSelectNode={setSelectedNodeId}
+            />
 
-        <div className="lb-workspace-relationships">
-          <RelationshipList
-            edges={snapshot.edges}
-            nodeMap={nodeMap}
-            edgeMetaById={edgeMetaById}
-            protectedSet={protectedSet}
-            isPreviewing={isPreviewing}
-            highlightedEdgeId={highlightedEdgeId}
-            onToggleProtect={handleToggleProtect}
-            onHighlightEdge={setHighlightedEdgeId}
-          />
-        </div>
+            <RelationshipList
+              edges={snapshot.edges}
+              nodeMap={nodeMap}
+              edgeMetaById={edgeMetaById}
+              protectedSet={protectedSet}
+              isPreviewing={isPreviewing}
+              highlightedEdgeId={highlightedEdgeId}
+              onToggleProtect={handleToggleProtect}
+              onHighlightEdge={setHighlightedEdgeId}
+            />
+          </div>
+        </aside>
       </div>
     </div>
   );

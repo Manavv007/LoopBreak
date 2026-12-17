@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Lock, LockOpen, Repeat, Scissors } from 'lucide-react';
+import { Lock, Repeat, Scissors } from 'lucide-react';
 import type { Link, Task } from './contracts';
 import {
   formatRelationshipSentence,
@@ -32,14 +32,14 @@ export function RelationshipList({
   const orderedEdges = sortEdgesForDisplay(edges, edgeMetaById);
 
   return (
-    <section className="lb-card lb-relationships-card" aria-labelledby={headingId}>
+    <section className="lb-decision-section lb-relationships-section" aria-labelledby={headingId}>
       <div className="lb-section-header">
         <div>
           <h2 id={headingId} className="lb-section-heading">
             Blocking relationships ({edges.length})
           </h2>
           <p className="lb-section-caption">
-            Protect links that cannot move. LoopBreak recalculates locally with zero extra Jira reads.
+            Check a link to protect it and recompute alternatives locally.
           </p>
         </div>
       </div>
@@ -54,7 +54,7 @@ export function RelationshipList({
             const meta = edgeMetaById.get(edge.id);
             const isProtected = protectedSet.has(edge.id);
             const isProposed = Boolean(meta?.isProposedRemoval);
-            const showWitness = Boolean(meta?.inWitness) && !(isPreviewing && isProposed);
+            const inActiveCycle = Boolean(meta?.inCycle);
             const sentence = formatRelationshipSentence(edge, nodeMap);
             const checkboxId = `lb-protect-${edge.id}`;
 
@@ -62,7 +62,7 @@ export function RelationshipList({
               'lb-rel-row',
               isProtected ? 'is-protected' : '',
               isProposed ? 'is-proposed' : '',
-              showWitness ? 'is-witness' : '',
+              inActiveCycle ? 'is-cycle' : '',
               highlightedEdgeId === edge.id ? 'is-highlighted' : '',
             ]
               .filter(Boolean)
@@ -92,30 +92,22 @@ export function RelationshipList({
                         <span className="lb-key-chip">{edge.to}</span>
                       </span>
                       <span className="lb-rel-badges">
-                        {isProtected && (
+                        {isProtected ? (
                           <span className="lb-badge lb-badge-protected">
-                            <Lock size={11} aria-hidden="true" />
+                            <Lock size={10} aria-hidden="true" />
                             Protected
                           </span>
-                        )}
-                        {!isProtected && isProposed && (
+                        ) : isProposed ? (
                           <span className="lb-badge lb-badge-warning">
-                            <Scissors size={11} aria-hidden="true" />
-                            Would relax
+                            <Scissors size={10} aria-hidden="true" />
+                            {isPreviewing ? 'Relaxed' : 'Would relax'}
                           </span>
-                        )}
-                        {showWitness && (
+                        ) : inActiveCycle ? (
                           <span className="lb-badge lb-badge-danger">
-                            <Repeat size={11} aria-hidden="true" />
+                            <Repeat size={10} aria-hidden="true" />
                             In loop
                           </span>
-                        )}
-                        {!isProtected && !isProposed && !showWitness && (
-                          <span className="lb-rel-hint">
-                            <LockOpen size={11} aria-hidden="true" />
-                            Flexible
-                          </span>
-                        )}
+                        ) : null}
                       </span>
                     </span>
                   </span>
