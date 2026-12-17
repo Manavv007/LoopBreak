@@ -96,3 +96,13 @@ For the interface, import `cyclicEdgeIds(nodes, edges, removedIds = [])` from sr
 | All distinct directed pairs | 20 / 380 | Search limit | 1.757 | 3.074 |
 
 19 Node tests and three Playwright checks passed locally. The embedded test uses a test-only Vite alias and synthetic responses. Five GETs loaded five issues, three protection changes caused zero additional reads in the diagnostic panel, and an explicit rescan made five new reads. Switching to practice discarded the delayed live result. Repeat lock-count assertions with the final UI controls and verify inside Forge before release.
+
+## Scanner reliability · 17 December
+
+Based on bf1e3a0 with the integrated React panel. Batches of three retain breadth-first discovery order. A 15-second scan budget bounds waiting after issue context is available. A timed-out Bridge call may finish in the background. Its late result is ignored.
+
+Run node scripts/scan-benchmark.mjs to repeat the 20-issue star fixture with 25 ms simulated latency per read. Five local trials had a median of 510 ms before batching and 205 ms after. Each scan used 20 reads. This measures synthetic network scheduling, not production Jira latency.
+
+npm run typecheck, npm test (28 tests) and npm run test:e2e (4 Chromium checks including production build) passed locally. The integrated controls triggered no extra reads after three lock actions in the mock iframe. A restricted root supports retry and a missing neighbor leaves a scoped result.
+
+Next check the refined UI against the same embedded suite. The Forge registration and real Jira tests still require the owner's authenticated environment.
