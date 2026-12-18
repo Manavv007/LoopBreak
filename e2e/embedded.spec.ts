@@ -73,3 +73,20 @@ test('switching to practice discards a delayed Jira response', async ({page}) =>
   await expect(panel.getByText(/Sample data/)).toBeVisible();
   expect(calls).toBe(1);
 });
+
+test('restricted root offers a safe retry and partial neighbors display coverage', async ({page}) => {
+  let restricted = true;
+  await page.route('**/rest/api/3/issue/**', route => {
+    const key = new URL(route.request().url()).pathname.split('/').pop()!;
+    if (restricted || key === 'LB-3') return route.fulfill({status:403, body:'Hidden information'});
+    return route.fulfill({json:issue(Number(key.slice(3)))});
+  });
+  await page.setContent('<iframe width="800" height="750" src="' + origin + '"></iframe>');
+  const panel = page.frameLocator('iframe');
+  await expect(panel.getByRole('alert')).toContainText('unavailable');
+  restricted = false;
+  await panel.getByRole('button',{name:'Refresh Jira'}).click();
+  await expect(panel.getByText(/3 issues · 3 links · Visible/)).toBeVisible();
+  await expect(panel.getByText('One or more linked issues could not be read.')).toBeVisible();
+  await expect(panel.locator('body')).not.toContainText('Hidden information');
+});
