@@ -2,6 +2,7 @@ import type { Link, Result, Snapshot, Solution, Task } from './contracts';
 
 export type EdgeVisualMeta = {
   id: string;
+  inCycle: boolean;
   inWitness: boolean;
   isProtected: boolean;
   isProposedRemoval: boolean;
@@ -18,12 +19,24 @@ export type WitnessStep = {
   isProtected: boolean;
 };
 
+export type GraphMetrics = {
+  totalTasks: number;
+  totalLinks: number;
+  retainedLinkCount: number;
+  cyclicLinkCount: number;
+  loopTaskIds: ReadonlySet<string>;
+  loopTaskCount: number;
+  readyTaskIds: string[];
+  readyTaskCount: number;
+};
+
 export type CandidateOption = {
   key: string;
   index: number;
   solution: Solution;
   removedEdges: Link[];
   orderedTasks: Task[];
+  afterMetrics: GraphMetrics;
 };
 
 export type ResultSummary = {
@@ -39,6 +52,18 @@ export type LockDelta = {
   action: 'protected' | 'unprotected';
   previousMinimum: number | null;
   previousStatus: Result['status'];
+};
+
+export type ConnectedEdgeDetail = {
+  edge: Link;
+  otherTask: Task;
+  meta: EdgeVisualMeta | undefined;
+};
+
+export type NodeInspection = {
+  task: Task;
+  incoming: ConnectedEdgeDetail[];
+  outgoing: ConnectedEdgeDetail[];
 };
 
 const KEY_SEPARATOR = '\u0000';
@@ -109,6 +134,47 @@ export function formatEdgeShortPair(link: Link): string {
 }
 
 /**
+ * Computes exact mathematical metrics for a graph given its active cyclic edges and removed links.
+ */
+export function computeGraphMetrics(
+  nodes: readonly Task[],
+  edges: readonly Link[],
+  cyclicIds: readonly string[],
+  removedIds: readonly string[] = [],
+): GraphMetrics {
+  const removedSet = new Set(removedIds);
+  const cyclicSet = new Set(cyclicIds);
+  const incomingCount = new Map<string, number>(nodes.map((node) => [node.id, 0]));
+  const loopTaskIds = new Set<string>();
+
+  let retainedLinkCount = 0;
+  for (const edge of edges) {
+    if (removedSet.has(edge.id)) continue;
+    retainedLinkCount++;
+    incomingCount.set(edge.to, (incomingCount.get(edge.to) ?? 0) + 1);
+    if (cyclicSet.has(edge.id)) {
+      loopTaskIds.add(edge.from);
+      loopTaskIds.add(edge.to);
+    }
+  }
+
+  const readyTaskIds = nodes
+    .filter((node) => (incomingCount.get(node.id) ?? 0) === 0)
+    .map((node) => node.id);
+
+  return {
+    totalTasks: nodes.length,
+    totalLinks: edges.length,
+    retainedLinkCount,
+    cyclicLinkCount: cyclicIds.length,
+    loopTaskIds,
+    loopTaskCount: loopTaskIds.size,
+    readyTaskIds,
+    readyTaskCount: readyTaskIds.length,
+  };
+}
+
+/**
  * Builds an ordered witness cycle chain from the edge IDs returned by the solver.
  */
 export function buildWitnessSteps(
@@ -142,20 +208,31 @@ export function formatWitnessChainText(steps: readonly WitnessStep[]): string {
 
 /**
  * Computes visual classification and parallel/reciprocal lane metadata for every edge.
+ * `activeCyclicIds` must reflect the current view (original graph or simulated graph).
  */
 export function classifyEdges(
   edges: readonly Link[],
   result: Result,
+  activeCyclicIds: readonly string[],
   protectedIds: readonly string[],
   proposedRemovalIds: readonly string[],
 ): Map<string, EdgeVisualMeta> {
+  const cyclicSet = new Set(activeCyclicIds);
   const witnessSet = new Set(result.cycle);
   const protectedSet = new Set(protectedIds);
   const removalSet = new Set(proposedRemovalIds);
 
+  const directedGroups = new Map<string, Link[]>();
   const undirectedGroups = new Map<string, Link[]>();
   for (const edge of edges) {
     if (edge.from === edge.to) continue;
+    const dirKey = `${edge.from}${KEY_SEPARATOR}${edge.to}`;
+    const dGroup = directedGroups.get(dirKey);
+    if (dGroup) {
+      dGroup.push(edge);
+    } else {
+      directedGroups.set(dirKey, [edge]);
+    }
     const pairKey =
       edge.from < edge.to
         ? `${edge.from}${KEY_SEPARATOR}${edge.to}`
@@ -176,13 +253,15 @@ export function classifyEdges(
     let isReciprocal = false;
 
     if (!isSelfLoop) {
+      const dirKey = `${edge.from}${KEY_SEPARATOR}${edge.to}`;
+      const dGroup = directedGroups.get(dirKey) ?? [edge];
       const pairKey =
         edge.from < edge.to
           ? `${edge.from}${KEY_SEPARATOR}${edge.to}`
           : `${edge.to}${KEY_SEPARATOR}${edge.from}`;
       const group = undirectedGroups.get(pairKey) ?? [edge];
-      parallelCount = group.length;
-      parallelIndex = group.findIndex((item) => item.id === edge.id);
+      parallelCount = dGroup.length;
+      parallelIndex = dGroup.findIndex((item) => item.id === edge.id);
       isReciprocal = group.some(
         (item) => item.from === edge.to && item.to === edge.from,
       );
@@ -190,6 +269,7 @@ export function classifyEdges(
 
     metaById.set(edge.id, {
       id: edge.id,
+      inCycle: cyclicSet.has(edge.id),
       inWitness: witnessSet.has(edge.id),
       isProtected: protectedSet.has(edge.id),
       isProposedRemoval: removalSet.has(edge.id),
@@ -204,22 +284,67 @@ export function classifyEdges(
 }
 
 /**
- * Builds structured candidate options from solver solutions.
+ * Builds structured candidate options with computed post-relaxation metrics.
  */
 export function buildCandidateOptions(
+  nodes: readonly Task[],
+  edges: readonly Link[],
   solutions: readonly Solution[],
   edgeMap: ReadonlyMap<string, Link>,
   nodeMap: ReadonlyMap<string, Task>,
+  computeCyclicIds: (nodes: Task[], edges: Link[], removedIds?: string[]) => string[],
 ): CandidateOption[] {
-  return solutions.map((solution, index) => ({
-    key: getCandidateKey(solution.removed),
-    index,
-    solution,
-    removedEdges: solution.removed
-      .map((id) => edgeMap.get(id))
-      .filter((edge): edge is Link => edge !== undefined),
-    orderedTasks: solution.order.map((id) => getTask(nodeMap, id)),
-  }));
+  const mutableNodes = [...nodes];
+  const mutableEdges = [...edges];
+  return solutions.map((solution, index) => {
+    const afterCyclic = computeCyclicIds(mutableNodes, mutableEdges, solution.removed);
+    return {
+      key: getCandidateKey(solution.removed),
+      index,
+      solution,
+      removedEdges: solution.removed
+        .map((id) => edgeMap.get(id))
+        .filter((edge): edge is Link => edge !== undefined),
+      orderedTasks: solution.order.map((id) => getTask(nodeMap, id)),
+      afterMetrics: computeGraphMetrics(nodes, edges, afterCyclic, solution.removed),
+    };
+  });
+}
+
+/**
+ * Inspects incoming and outgoing connections for a selected node.
+ */
+export function inspectNodeConnections(
+  nodeId: string,
+  edges: readonly Link[],
+  nodeMap: ReadonlyMap<string, Task>,
+  edgeMetaById: ReadonlyMap<string, EdgeVisualMeta>,
+): NodeInspection | null {
+  const task = nodeMap.get(nodeId);
+  if (!task) return null;
+
+  const incoming: ConnectedEdgeDetail[] = [];
+  const outgoing: ConnectedEdgeDetail[] = [];
+
+  for (const edge of edges) {
+    const meta = edgeMetaById.get(edge.id);
+    if (edge.to === nodeId) {
+      incoming.push({
+        edge,
+        otherTask: getTask(nodeMap, edge.from),
+        meta,
+      });
+    }
+    if (edge.from === nodeId) {
+      outgoing.push({
+        edge,
+        otherTask: getTask(nodeMap, edge.to),
+        meta,
+      });
+    }
+  }
+
+  return { task, incoming, outgoing };
 }
 
 /**
@@ -231,6 +356,7 @@ export function buildResultSummary(
   protectedIds: readonly string[],
   edgeMap: ReadonlyMap<string, Link>,
   delta: LockDelta | null,
+  originalMetrics?: GraphMetrics,
 ): ResultSummary {
   const isJira = snapshot.source === 'jira';
   const hasGaps = snapshot.gaps.length > 0;
@@ -307,15 +433,14 @@ export function buildResultSummary(
   const minCount = result.solutions[0]?.removed.length ?? 0;
   const countPhrase =
     minCount === 1 ? '1 dependency to revisit' : `${minCount} dependencies to revisit`;
-  const altCount = result.solutions.length;
-  const altPhrase =
-    altCount > 1
-      ? `${altCount} equal-minimum options found${scopeQualifier}.`
+  const loopNote =
+    originalMetrics && originalMetrics.cyclicLinkCount > 0
+      ? `${originalMetrics.cyclicLinkCount} circular ${originalMetrics.cyclicLinkCount === 1 ? 'link involves' : 'links involve'} ${originalMetrics.loopTaskCount} of ${originalMetrics.totalTasks} tasks${scopeQualifier}.`
       : `Minimum change found${scopeQualifier}.`;
 
   return {
     headline: countPhrase,
-    detail: deltaNote || `${altPhrase} Select an option to preview a valid execution order.`,
+    detail: deltaNote || loopNote,
     scopeBadge,
     scopeDetail,
     tone: 'brand',
@@ -332,13 +457,13 @@ export function buildLiveAnnouncement(
 ): string {
   if (isPreviewing && activeOption) {
     const relaxed = activeOption.removedEdges.map(formatEdgeShortPair).join(', ');
-    return `Simulation preview active. Relaxing ${relaxed}. ${summary.headline}.`;
+    return `Simulation preview active. Relaxing ${relaxed}. ${activeOption.afterMetrics.cyclicLinkCount} circular links remaining. ${summary.headline}.`;
   }
   return `${summary.headline}. ${summary.detail}`;
 }
 
 /**
- * Orders edges so witness-cycle, proposed-removal, and protected links appear first in the list.
+ * Orders edges so cyclic, proposed-removal, and protected links appear first in the list.
  */
 export function sortEdgesForDisplay(
   edges: readonly Link[],
@@ -348,7 +473,10 @@ export function sortEdgesForDisplay(
     const ma = metaById.get(a.id);
     const mb = metaById.get(b.id);
     const score = (m?: EdgeVisualMeta) =>
-      (m?.inWitness ? 4 : 0) + (m?.isProposedRemoval ? 2 : 0) + (m?.isProtected ? 1 : 0);
+      (m?.isProposedRemoval ? 8 : 0) +
+      (m?.inCycle ? 4 : 0) +
+      (m?.isProtected ? 2 : 0) +
+      (m?.inWitness ? 1 : 0);
     const diff = score(mb) - score(ma);
     if (diff !== 0) return diff;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;

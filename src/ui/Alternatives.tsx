@@ -1,6 +1,7 @@
 import { useId, type RefObject } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Eye,
   Lock,
@@ -15,6 +16,7 @@ import {
   formatRelationshipSentence,
   formatWitnessChainText,
   type CandidateOption,
+  type GraphMetrics,
   type WitnessStep,
 } from './model';
 
@@ -24,6 +26,8 @@ export type AlternativesProps = {
   nodeMap: ReadonlyMap<string, Task>;
   options: readonly CandidateOption[];
   activeOption: CandidateOption | null;
+  originalMetrics: GraphMetrics;
+  activeMetrics: GraphMetrics;
   witnessSteps: readonly WitnessStep[];
   protectedEdges: readonly Link[];
   isPreviewing: boolean;
@@ -35,6 +39,7 @@ export type AlternativesProps = {
   onResetAll: () => void;
   onUnlockEdge: (edgeId: string) => void;
   onHighlightEdge: (edgeId: string | null) => void;
+  onSelectNode: (nodeId: string) => void;
 };
 
 export function Alternatives({
@@ -43,6 +48,8 @@ export function Alternatives({
   nodeMap,
   options,
   activeOption,
+  originalMetrics,
+  activeMetrics,
   witnessSteps,
   protectedEdges,
   isPreviewing,
@@ -54,6 +61,7 @@ export function Alternatives({
   onResetAll,
   onUnlockEdge,
   onHighlightEdge,
+  onSelectNode,
 }: AlternativesProps) {
   const optionsHeadingId = useId();
   const previewHeadingId = useId();
@@ -62,27 +70,40 @@ export function Alternatives({
 
   const canReset = protectedEdges.length > 0 || isPreviewing;
 
-  const renderExecutionOrder = (tasks: readonly Task[], title: string, isSimulation: boolean) => (
+  const renderExecutionOrder = (
+    tasks: readonly Task[],
+    readyIds: ReadonlySet<string>,
+    title: string,
+  ) => (
     <div className="lb-order-block">
       <div className="lb-order-header">
         <span className="lb-order-title">{title}</span>
-        {isSimulation && (
-          <span className="lb-badge lb-badge-success">
-            <CheckCircle2 size={11} aria-hidden="true" />
-            Valid order
-          </span>
-        )}
+        <span className="lb-badge lb-badge-success">
+          <CheckCircle2 size={11} aria-hidden="true" />
+          0 loops remaining
+        </span>
       </div>
       <ol className="lb-order-list">
         {tasks.map((task, idx) => {
           const isRoot = rootKey === task.id;
+          const isReady = readyIds.has(task.id);
           return (
-            <li key={task.id} className={`lb-order-item ${isRoot ? 'is-root' : ''}`}>
+            <li
+              key={task.id}
+              className={`lb-order-item ${isRoot ? 'is-root' : ''} ${isReady ? 'is-ready' : ''}`}
+            >
               <span className="lb-order-step" aria-hidden="true">
                 {idx + 1}
               </span>
-              <span className="lb-key-chip">{task.id}</span>
-              <span className="lb-order-label">{task.label}</span>
+              <button
+                type="button"
+                className="lb-order-task-btn"
+                onClick={() => onSelectNode(task.id)}
+              >
+                <span className="lb-key-chip">{task.id}</span>
+                <span className="lb-order-label">{task.label}</span>
+              </button>
+              {isReady && <span className="lb-badge lb-badge-success">Ready now</span>}
               {isRoot && <span className="lb-badge lb-badge-brand">Current</span>}
             </li>
           );
@@ -95,9 +116,10 @@ export function Alternatives({
   if (result.status === 'acyclic') {
     const orderIds = result.solutions[0]?.order ?? [];
     const orderedTasks = orderIds.map((id) => nodeMap.get(id) ?? { id, label: id });
+    const readySet = new Set(activeMetrics.readyTaskIds);
 
     return (
-      <section className="lb-card lb-decision-card" aria-labelledby={previewHeadingId}>
+      <section className="lb-decision-section" aria-labelledby={previewHeadingId}>
         <div className="lb-section-header">
           <h2 id={previewHeadingId} className="lb-section-heading">
             Execution sequence
@@ -114,7 +136,7 @@ export function Alternatives({
           )}
         </div>
         {hasEdges && orderedTasks.length > 0 ? (
-          renderExecutionOrder(orderedTasks, 'Valid topological order', true)
+          renderExecutionOrder(orderedTasks, readySet, 'Valid topological order')
         ) : (
           <p className="lb-empty-note">
             Supported relationships use the standard English <strong>blocks</strong> /{' '}
@@ -126,38 +148,12 @@ export function Alternatives({
     );
   }
 
-  // Witness path helper used in impossible and limit states (full step list),
-  // and compact witness strip in solved state so Relationships remain above the fold.
-  const renderCompactWitnessStrip = () => {
-    if (!witnessSteps.length) return null;
-    const chainText = formatWitnessChainText(witnessSteps);
-    return (
-      <section className="lb-card lb-witness-strip-card" aria-labelledby={witnessHeadingId}>
-        <div className="lb-witness-strip-row">
-          <h2 id={witnessHeadingId} className="lb-section-heading">
-            Cycle witness
-          </h2>
-          <span className="lb-badge lb-badge-danger">
-            <Repeat size={11} aria-hidden="true" />
-            {witnessSteps.length} {witnessSteps.length === 1 ? 'link' : 'links'}
-          </span>
-        </div>
-        <p className="lb-witness-chain lb-witness-chain-compact" aria-label={`Cycle path: ${chainText}`}>
-          {chainText}
-        </p>
-      </section>
-    );
-  };
-
   const renderWitnessBlock = (allowDirectUnlock: boolean) => {
     if (!witnessSteps.length) return null;
     const chainText = formatWitnessChainText(witnessSteps);
 
     return (
-      <section
-        className={`lb-card lb-witness-card ${result.status === 'impossible' ? 'is-danger' : ''}`}
-        aria-labelledby={witnessHeadingId}
-      >
+      <section className="lb-decision-section" aria-labelledby={witnessHeadingId}>
         <div className="lb-section-header">
           <h2 id={witnessHeadingId} className="lb-section-heading">
             Observed cycle witness
@@ -210,9 +206,9 @@ export function Alternatives({
 
   if (result.status === 'impossible') {
     return (
-      <div className="lb-decision-stack">
+      <>
         {renderWitnessBlock(true)}
-        <section className="lb-card lb-decision-card">
+        <section className="lb-decision-section">
           <div className="lb-callout lb-callout-danger">
             <AlertTriangle size={16} aria-hidden="true" />
             <div>
@@ -236,15 +232,15 @@ export function Alternatives({
             </div>
           )}
         </section>
-      </div>
+      </>
     );
   }
 
   if (result.status === 'limit') {
     return (
-      <div className="lb-decision-stack">
+      <>
         {renderWitnessBlock(false)}
-        <section className="lb-card lb-decision-card">
+        <section className="lb-decision-section">
           <div className="lb-callout lb-callout-warning">
             <AlertTriangle size={16} aria-hidden="true" />
             <div>
@@ -268,14 +264,17 @@ export function Alternatives({
             </div>
           )}
         </section>
-      </div>
+      </>
     );
   }
 
-  // Solved state: show equal-minimum options + optional simulation preview.
+  // Solved state: show equal-minimum options, before/after comparison, and simulation preview.
+  const activeReadySet = new Set(activeOption?.afterMetrics.readyTaskIds ?? []);
+  const chainText = formatWitnessChainText(witnessSteps);
+
   return (
-    <div className="lb-decision-stack">
-      <section className="lb-card lb-decision-card" aria-labelledby={optionsHeadingId}>
+    <>
+      <section className="lb-decision-section" aria-labelledby={optionsHeadingId}>
         <div className="lb-section-header">
           <div>
             <h2 id={optionsHeadingId} className="lb-section-heading">
@@ -283,10 +282,16 @@ export function Alternatives({
                 ? `Equal-minimum options (${options.length})`
                 : 'Recommended change'}
             </h2>
-            {protectedEdges.length > 0 && (
+            {protectedEdges.length > 0 ? (
               <p className="lb-section-caption">
                 Keeps {protectedEdges.map(formatEdgeShortPair).join(', ')} protected.
               </p>
+            ) : (
+              chainText && (
+                <p className="lb-section-caption">
+                  Sample loop witness: <span className="lb-mono">{chainText}</span>
+                </p>
+              )
             )}
           </div>
           {canReset && (
@@ -361,6 +366,26 @@ export function Alternatives({
         </fieldset>
 
         {activeOption && (
+          <div className="lb-compare-strip" aria-label="Before and after comparison">
+            <div className="lb-compare-cell">
+              <span className="lb-compare-label">Current</span>
+              <span className="lb-compare-value">
+                {originalMetrics.cyclicLinkCount} in loops · {originalMetrics.readyTaskCount} ready
+              </span>
+            </div>
+            <ArrowRight size={14} className="lb-compare-arrow" aria-hidden="true" />
+            <div className="lb-compare-cell is-after">
+              <span className="lb-compare-label">After relaxing</span>
+              <span className="lb-compare-value">
+                {activeOption.afterMetrics.cyclicLinkCount} in loops ·{' '}
+                {activeOption.afterMetrics.readyTaskCount} ready (
+                {activeOption.afterMetrics.readyTaskIds.join(', ') || 'none'})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {activeOption && (
           <div className="lb-action-row">
             {!isPreviewing ? (
               <button
@@ -385,26 +410,25 @@ export function Alternatives({
         )}
       </section>
 
-      {isPreviewing && activeOption ? (
+      {isPreviewing && activeOption && (
         <section
-          className="lb-card lb-preview-card"
+          className="lb-decision-section lb-preview-section"
           aria-labelledby={previewHeadingId}
         >
-          <div className="lb-section-header">
-            <div className="lb-preview-heading-row">
-              <span className="lb-badge lb-badge-simulation">Simulation</span>
-              <h2 id={previewHeadingId} className="lb-section-heading">
-                Proposed sequence
-              </h2>
-            </div>
+          <div className="lb-preview-heading-row">
+            <span className="lb-badge lb-badge-simulation">Simulation</span>
+            <h2 id={previewHeadingId} className="lb-section-heading">
+              Proposed sequence
+            </h2>
           </div>
 
           <p className="lb-preview-note">
-            Previewing relaxing{' '}
+            Relaxing{' '}
             <strong>
               {activeOption.removedEdges.map(formatEdgeShortPair).join(' and ')}
-            </strong>
-            . Existing Jira links are unchanged.
+            </strong>{' '}
+            leaves <strong>{activeOption.afterMetrics.cyclicLinkCount}</strong> circular links.
+            Existing Jira links remain unchanged.
           </p>
 
           {protectedEdges.length > 0 && (
@@ -416,13 +440,11 @@ export function Alternatives({
 
           {renderExecutionOrder(
             activeOption.orderedTasks,
+            activeReadySet,
             'Valid execution order if relaxed',
-            true,
           )}
         </section>
-      ) : (
-        renderCompactWitnessStrip()
       )}
-    </div>
+    </>
   );
 }

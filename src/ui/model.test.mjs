@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze } from '../core.mjs';
+import { analyze, cyclicEdgeIds } from '../core.mjs';
 import { sampleEdges, sampleNodes } from '../sample.mjs';
 import {
   buildCandidateOptions,
@@ -9,9 +9,11 @@ import {
   buildEdgeMap,
   buildWitnessSteps,
   classifyEdges,
+  computeGraphMetrics,
   formatRelationshipSentence,
   formatWitnessChainText,
   getCandidateKey,
+  inspectNodeConnections,
   normalizeProtectedIds,
   resolveCandidate,
   sortEdgesForDisplay,
@@ -36,11 +38,38 @@ test('practice flow: no locks -> lock AB -> lock BC & CA produces expected copy 
 
   // 1. No locks
   const initialResult = analyze(snapshot.nodes, snapshot.edges, []);
+  const initialCyclic = cyclicEdgeIds(snapshot.nodes, snapshot.edges, []);
+  const originalMetrics = computeGraphMetrics(snapshot.nodes, snapshot.edges, initialCyclic, []);
+  assert.equal(originalMetrics.cyclicLinkCount, 5);
+  assert.equal(originalMetrics.loopTaskCount, 4);
+  assert.equal(originalMetrics.readyTaskCount, 0);
+
   assert.equal(initialResult.status, 'solved');
   assert.deepEqual(initialResult.solutions[0].removed, ['AB']);
-  const initialSummary = buildResultSummary(snapshot, initialResult, [], edgeMap, null);
+  const initialSummary = buildResultSummary(
+    snapshot,
+    initialResult,
+    [],
+    edgeMap,
+    null,
+    originalMetrics,
+  );
   assert.equal(initialSummary.headline, '1 dependency to revisit');
+  assert.match(initialSummary.detail, /5 circular links involve 4 of 5 tasks/);
   assert.equal(initialSummary.tone, 'brand');
+
+  // Simulation removes all cyclic links and unblocks B
+  const options = buildCandidateOptions(
+    snapshot.nodes,
+    snapshot.edges,
+    initialResult.solutions,
+    edgeMap,
+    nodeMap,
+    cyclicEdgeIds,
+  );
+  assert.equal(options[0].afterMetrics.cyclicLinkCount, 0);
+  assert.equal(options[0].afterMetrics.loopTaskCount, 0);
+  assert.deepEqual(options[0].afterMetrics.readyTaskIds, ['B']);
 
   // 2. Lock AB
   const lockedAb = normalizeProtectedIds(snapshot.edges, ['AB', 'AB', 'NON_EXISTENT']);
@@ -91,40 +120,59 @@ test('candidate identity uses sorted removed edge IDs and never retains stale in
   const result = analyze(sampleNodes, sampleEdges, ['AB']);
   const edgeMap = buildEdgeMap(sampleEdges);
   const nodeMap = buildTaskMap(sampleNodes);
-  const options = buildCandidateOptions(result.solutions, edgeMap, nodeMap);
+  const options = buildCandidateOptions(
+    sampleNodes,
+    sampleEdges,
+    result.solutions,
+    edgeMap,
+    nodeMap,
+    cyclicEdgeIds,
+  );
 
   assert.ok(options.length >= 2);
   const secondKey = getCandidateKey([...options[1].solution.removed].reverse());
   const resolved = resolveCandidate(result.solutions, secondKey);
   assert.deepEqual(resolved, options[1].solution);
 
-  // Stale key after lock change falls back to first solution
   const fallback = resolveCandidate(result.solutions, 'STALE_ID');
   assert.deepEqual(fallback, result.solutions[0]);
 });
 
-test('classifyEdges identifies parallel, reciprocal, self-loop, witness, protected, and proposed edges', () => {
+test('classifyEdges uses activeCyclicIds across original and simulated states', () => {
   const nodes = [
     { id: 'T1', label: 'Task 1' },
     { id: 'T2', label: 'Task 2' },
   ];
   const edges = [
     { id: 'e1', from: 'T1', to: 'T2' },
+    { id: 'e1b', from: 'T1', to: 'T2' },
     { id: 'e2', from: 'T2', to: 'T1' },
     { id: 'e3', from: 'T1', to: 'T1' },
   ];
   const result = analyze(nodes, edges, ['e1']);
-  const meta = classifyEdges(edges, result, ['e1'], ['e2']);
+  const activeOriginal = cyclicEdgeIds(nodes, edges, []);
+  const metaOriginal = classifyEdges(edges, result, activeOriginal, ['e1'], ['e2']);
 
-  assert.equal(meta.get('e1')?.isReciprocal, true);
-  assert.equal(meta.get('e1')?.parallelCount, 2);
-  assert.equal(meta.get('e1')?.isProtected, true);
-  assert.equal(meta.get('e2')?.isProposedRemoval, true);
-  assert.equal(meta.get('e3')?.isSelfLoop, true);
+  assert.equal(metaOriginal.get('e1')?.isReciprocal, true);
+  assert.equal(metaOriginal.get('e1')?.parallelCount, 2);
+  assert.equal(metaOriginal.get('e1b')?.parallelIndex, 1);
+  assert.equal(metaOriginal.get('e1')?.isProtected, true);
+  assert.equal(metaOriginal.get('e1')?.inCycle, true);
+  assert.equal(metaOriginal.get('e2')?.isProposedRemoval, true);
+  assert.equal(metaOriginal.get('e3')?.isSelfLoop, true);
+
+  // Removing e2 and e3 resolves all cycles
+  const activeAfter = cyclicEdgeIds(nodes, edges, ['e2', 'e3']);
+  const metaAfter = classifyEdges(edges, result, activeAfter, ['e1'], ['e2', 'e3']);
+  assert.equal(metaAfter.get('e1')?.inCycle, false);
 
   const nodeMap = buildTaskMap(nodes);
-  assert.equal(formatRelationshipSentence(edges[2], nodeMap), 'Task 1 (T1) blocks itself');
+  assert.equal(formatRelationshipSentence(edges[3], nodeMap), 'Task 1 (T1) blocks itself');
   assert.equal(formatRelationshipSentence(edges[0], nodeMap), 'Task 1 blocks Task 2');
+
+  const inspection = inspectNodeConnections('T1', edges, nodeMap, metaOriginal);
+  assert.equal(inspection?.incoming.length, 2);
+  assert.equal(inspection?.outgoing.length, 3);
 });
 
 test('acyclic, limit, zero-links, and jira gap states produce accurate scoped copy', () => {
@@ -148,7 +196,13 @@ test('acyclic, limit, zero-links, and jira gap states produce accurate scoped co
   const limitSnapshot = makePracticeSnapshot({ edges: selfLinks });
   const limitResult = analyze(limitSnapshot.nodes, limitSnapshot.edges);
   assert.equal(limitResult.status, 'limit');
-  const limitSummary = buildResultSummary(limitSnapshot, limitResult, [], buildEdgeMap(selfLinks), null);
+  const limitSummary = buildResultSummary(
+    limitSnapshot,
+    limitResult,
+    [],
+    buildEdgeMap(selfLinks),
+    null,
+  );
   assert.equal(limitSummary.headline, 'Search limit reached');
 
   const emptySnapshot = makePracticeSnapshot({ source: 'jira', rootKey: 'PROJ-9', edges: [] });
@@ -157,7 +211,13 @@ test('acyclic, limit, zero-links, and jira gap states produce accurate scoped co
   assert.equal(emptySummary.headline, 'No loop found in visible links');
   assert.match(emptySummary.detail, /Try example/);
 
-  const meta = classifyEdges(sampleEdges, analyze(sampleNodes, sampleEdges), ['CE'], ['AB']);
+  const meta = classifyEdges(
+    sampleEdges,
+    analyze(sampleNodes, sampleEdges),
+    cyclicEdgeIds(sampleNodes, sampleEdges),
+    ['CE'],
+    ['AB'],
+  );
   const sorted = sortEdgesForDisplay(sampleEdges, meta);
   assert.equal(sorted[0].id, 'AB');
 });
