@@ -2,6 +2,7 @@ modules:
   jira:issuePanel:
     - key: loopbreak-panel
       resource: panel
+      icon: resource:panel;icons/loopbreak.svg
       title: LoopBreak
 resources:
   - key: panel
