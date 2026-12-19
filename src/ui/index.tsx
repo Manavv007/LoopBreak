@@ -10,7 +10,6 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
-  Info,
   Network,
 } from 'lucide-react';
 import { analyze, cyclicEdgeIds } from '../core.mjs';
@@ -79,7 +78,6 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
   const [panelWidth, setPanelWidth] = useState<number>(1024);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>(detectColorMode);
 
-  // Reset all simulation/lock/selection state synchronously when snapshot revision or dataset changes.
   if (trackedIdentity !== snapshotIdentity) {
     setTrackedIdentity(snapshotIdentity);
     setProtectedIds([]);
@@ -90,7 +88,6 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     setHighlightedEdgeId(null);
   }
 
-  // Track panel container width bucket for layout direction without moving focus on resize.
   useEffect(() => {
     const el = panelRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -110,7 +107,6 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     return () => observer.disconnect();
   }, []);
 
-  // Track Atlassian host theme attribute or OS dark mode preference.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const sync = () => setColorMode(detectColorMode());
@@ -137,13 +133,11 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
   );
   const protectedSet = useMemo(() => new Set(normalizedProtectedIds), [normalizedProtectedIds]);
 
-  // Run the deterministic local solver only when snapshot graph or normalized locks change.
   const result = useMemo(
     () => analyze(snapshot.nodes, snapshot.edges, normalizedProtectedIds),
     [snapshot.nodes, snapshot.edges, normalizedProtectedIds],
   );
 
-  // Full cycle membership on the original graph.
   const originalCyclicIds = useMemo(
     () => cyclicEdgeIds(snapshot.nodes, snapshot.edges, []),
     [snapshot.nodes, snapshot.edges],
@@ -186,7 +180,6 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     return activeOption.solution.removed;
   }, [result.status, activeOption]);
 
-  // Recompute remaining cyclic edges using cyclicEdgeIds during simulation preview.
   const activeCyclicIds = useMemo(() => {
     if (!isPreviewing) return originalCyclicIds;
     return cyclicEdgeIds(snapshot.nodes, snapshot.edges, proposedRemovalIds);
@@ -353,49 +346,48 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
         </div>
       )}
 
-      {/* Compact decision header */}
+      {/* Flat, low-scroll summary bar with explicit units */}
       <header
         className={`lb-summary-card lb-tone-${summary.tone}`}
         aria-labelledby={summaryHeadingId}
       >
         <div className="lb-summary-main">
           <div className="lb-summary-copy">
-            <div className="lb-summary-kicker">
-              <span className="lb-badge lb-badge-scope">
-                <Info size={11} aria-hidden="true" />
-                {summary.scopeBadge}
-              </span>
+            <div className="lb-summary-title-row">
+              <h1
+                id={summaryHeadingId}
+                ref={summaryHeadingRef}
+                tabIndex={-1}
+                className="lb-summary-headline"
+              >
+                {summary.headline}
+              </h1>
               {isPreviewing && (
                 <span className="lb-badge lb-badge-simulation">Simulation</span>
               )}
+              {snapshot.source === 'jira' && (
+                <span className="lb-badge lb-badge-scope">Visible Blocks links only</span>
+              )}
             </div>
-            <h1
-              id={summaryHeadingId}
-              ref={summaryHeadingRef}
-              tabIndex={-1}
-              className="lb-summary-headline"
-            >
-              {summary.headline}
-            </h1>
             <p className="lb-summary-detail">{summary.detail}</p>
           </div>
 
           {snapshot.edges.length > 0 && (
             <dl className="lb-metrics-bar" aria-label="Graph state metrics">
               <div className="lb-metric">
-                <dt>In loops</dt>
+                <dt>Affected tasks</dt>
                 <dd className={activeMetrics.cyclicLinkCount === 0 ? 'is-good' : 'is-danger'}>
-                  {activeMetrics.loopTaskCount}/{activeMetrics.totalTasks} tasks
+                  {activeMetrics.loopTaskCount} of {activeMetrics.totalTasks}
                 </dd>
               </div>
               <div className="lb-metric">
                 <dt>Circular links</dt>
                 <dd className={activeMetrics.cyclicLinkCount === 0 ? 'is-good' : 'is-danger'}>
-                  {activeMetrics.cyclicLinkCount}/{activeMetrics.totalLinks}
+                  {activeMetrics.cyclicLinkCount} of {activeMetrics.totalLinks}
                 </dd>
               </div>
               <div className="lb-metric">
-                <dt>Ready to start</dt>
+                <dt>Tasks ready</dt>
                 <dd className={activeMetrics.readyTaskCount > 0 ? 'is-good' : ''}>
                   {activeMetrics.readyTaskCount}
                 </dd>
@@ -425,7 +417,7 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
         )}
       </header>
 
-      {/* Primary workspace */}
+      {/* Primary workspace: Recommendation leads on Jira/medium widths (<840px); Diagram + Rail side-by-side at >=840px */}
       <div className={`lb-workspace ${isGraphExpanded ? 'is-expanded' : ''}`}>
         <div
           id={narrowGraphId}
@@ -455,7 +447,7 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
           )}
         </div>
 
-        <aside className="lb-workspace-rail" aria-label="Decision and relationship controls">
+        <aside className="lb-workspace-rail" aria-label="Recommendation and protection controls">
           <div className="lb-decision-shell">
             <Alternatives
               result={result}
@@ -487,6 +479,7 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
               isPreviewing={isPreviewing}
               highlightedEdgeId={highlightedEdgeId}
               onToggleProtect={handleToggleProtect}
+              onClearLocks={handleResetAll}
               onHighlightEdge={setHighlightedEdgeId}
             />
           </div>

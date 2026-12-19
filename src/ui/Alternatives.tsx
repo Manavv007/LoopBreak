@@ -42,6 +42,10 @@ export type AlternativesProps = {
   onSelectNode: (nodeId: string) => void;
 };
 
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 export function Alternatives({
   result,
   rootKey,
@@ -80,7 +84,7 @@ export function Alternatives({
         <span className="lb-order-title">{title}</span>
         <span className="lb-badge lb-badge-success">
           <CheckCircle2 size={11} aria-hidden="true" />
-          0 loops remaining
+          0 circular links
         </span>
       </div>
       <ol className="lb-order-list">
@@ -103,7 +107,7 @@ export function Alternatives({
                 <span className="lb-key-chip">{task.id}</span>
                 <span className="lb-order-label">{task.label}</span>
               </button>
-              {isReady && <span className="lb-badge lb-badge-success">Ready now</span>}
+              {isReady && <span className="lb-badge lb-badge-success">Can start now</span>}
               {isRoot && <span className="lb-badge lb-badge-brand">Current</span>}
             </li>
           );
@@ -112,7 +116,6 @@ export function Alternatives({
     </div>
   );
 
-  // Acyclic state: show valid order directly and hide removal/candidate controls.
   if (result.status === 'acyclic') {
     const orderIds = result.solutions[0]?.order ?? [];
     const orderedTasks = orderIds.map((id) => nodeMap.get(id) ?? { id, label: id });
@@ -122,7 +125,7 @@ export function Alternatives({
       <section className="lb-decision-section" aria-labelledby={previewHeadingId}>
         <div className="lb-section-header">
           <h2 id={previewHeadingId} className="lb-section-heading">
-            Execution sequence
+            Valid execution order
           </h2>
           {canReset && (
             <button
@@ -136,12 +139,12 @@ export function Alternatives({
           )}
         </div>
         {hasEdges && orderedTasks.length > 0 ? (
-          renderExecutionOrder(orderedTasks, readySet, 'Valid topological order')
+          renderExecutionOrder(orderedTasks, readySet, 'Suggested order')
         ) : (
           <p className="lb-empty-note">
-            Supported relationships use the standard English <strong>blocks</strong> /{' '}
-            <strong>is blocked by</strong> link type. Try the practice example in the header to
-            explore how LoopBreak resolves overlapping loops.
+            Supported relationships use standard English <strong>blocks</strong> /{' '}
+            <strong>is blocked by</strong> links. Choose <strong>Try example</strong> in the header
+            to explore an overlapping dependency loop.
           </p>
         )}
       </section>
@@ -156,15 +159,15 @@ export function Alternatives({
       <section className="lb-decision-section" aria-labelledby={witnessHeadingId}>
         <div className="lb-section-header">
           <h2 id={witnessHeadingId} className="lb-section-heading">
-            Observed cycle witness
+            Example dependency loop
           </h2>
           <span className="lb-badge lb-badge-danger">
             <Repeat size={11} aria-hidden="true" />
-            {witnessSteps.length} {witnessSteps.length === 1 ? 'link' : 'links'}
+            {pluralize(witnessSteps.length, 'link', 'links')}
           </span>
         </div>
 
-        <p className="lb-witness-chain" aria-label={`Cycle path: ${chainText}`}>
+        <p className="lb-witness-chain" aria-label={`Dependency loop path: ${chainText}`}>
           {chainText}
         </p>
 
@@ -212,10 +215,10 @@ export function Alternatives({
           <div className="lb-callout lb-callout-danger">
             <AlertTriangle size={16} aria-hidden="true" />
             <div>
-              <p className="lb-callout-title">Protected constraints cannot all be kept</p>
+              <p className="lb-callout-title">Protected dependencies cannot all remain fixed</p>
               <p className="lb-callout-body">
-                Every link in this witness cycle is currently locked. Unlock one link above or in
-                the relationships list to let LoopBreak propose a relaxation.
+                Every dependency in this loop is protected. Unlock at least one above or in the
+                relationships section to see new options.
               </p>
             </div>
           </div>
@@ -244,10 +247,10 @@ export function Alternatives({
           <div className="lb-callout lb-callout-warning">
             <AlertTriangle size={16} aria-hidden="true" />
             <div>
-              <p className="lb-callout-title">Search bound reached (3 changes / 4,000 states)</p>
+              <p className="lb-callout-title">Search limit reached (3 changes / 4,000 states)</p>
               <p className="lb-callout-body">
-                This graph has more independent loops than the bounded search relaxes at once. Start
-                from a smaller issue neighborhood or unlock constraints if any are active.
+                This graph has more independent loops than the bounded search evaluates at once.
+                Start from a narrower issue neighborhood or unlock constraints if any are active.
               </p>
             </div>
           </div>
@@ -268,9 +271,15 @@ export function Alternatives({
     );
   }
 
-  // Solved state: show equal-minimum options, before/after comparison, and simulation preview.
   const activeReadySet = new Set(activeOption?.afterMetrics.readyTaskIds ?? []);
   const chainText = formatWitnessChainText(witnessSteps);
+  const singleOption = options.length === 1 ? options[0] : null;
+  const firstReadyTaskId = activeOption?.afterMetrics.readyTaskIds[0] ?? null;
+  const firstReadyTask = firstReadyTaskId ? nodeMap.get(firstReadyTaskId) : undefined;
+
+  const whyItWorks = activeOption
+    ? `Reconsidering ${activeOption.removedEdges.map(formatEdgeShortPair).join(' and ')} clears all ${pluralize(originalMetrics.cyclicLinkCount, 'circular link', 'circular links')} affecting ${pluralize(originalMetrics.loopTaskCount, 'task', 'tasks')}${firstReadyTask ? `, letting ${firstReadyTask.id} (${firstReadyTask.label}) start with no remaining blockers.` : '.'}`
+    : '';
 
   return (
     <>
@@ -278,18 +287,18 @@ export function Alternatives({
         <div className="lb-section-header">
           <div>
             <h2 id={optionsHeadingId} className="lb-section-heading">
-              {options.length > 1
-                ? `Equal-minimum options (${options.length})`
-                : 'Recommended change'}
+              {singleOption
+                ? 'Recommended change'
+                : `${options.length} equivalent options`}
             </h2>
             {protectedEdges.length > 0 ? (
               <p className="lb-section-caption">
-                Keeps {protectedEdges.map(formatEdgeShortPair).join(', ')} protected.
+                Keeping {protectedEdges.map(formatEdgeShortPair).join(', ')} protected.
               </p>
             ) : (
               chainText && (
                 <p className="lb-section-caption">
-                  Sample loop witness: <span className="lb-mono">{chainText}</span>
+                  Example dependency loop: <span className="lb-mono">{chainText}</span>
                 </p>
               )
             )}
@@ -306,107 +315,149 @@ export function Alternatives({
           )}
         </div>
 
-        <fieldset className="lb-options-fieldset">
-          <legend className="lb-sr-only">
-            Choose a candidate set of links to relax and preview
-          </legend>
-          <div className="lb-options-list">
-            {options.map((option) => {
-              const isSelected = activeOption?.key === option.key;
-              const optionId = `${radioGroupName}-${option.index}`;
-              return (
-                <label
-                  key={option.key}
-                  htmlFor={optionId}
-                  className={`lb-option-card ${isSelected ? 'is-selected' : ''}`}
-                >
-                  <input
-                    id={optionId}
-                    type="radio"
-                    name={radioGroupName}
-                    className="lb-option-radio"
-                    checked={isSelected}
-                    onChange={() => onSelectCandidate(option.key)}
-                  />
-                  <div className="lb-option-content">
-                    <div className="lb-option-top">
-                      <span className="lb-option-title">
-                        Option {option.index + 1} · Relax {option.removedEdges.length}{' '}
-                        {option.removedEdges.length === 1 ? 'link' : 'links'}
-                      </span>
-                      <span className="lb-badge lb-badge-warning">
-                        <Scissors size={11} aria-hidden="true" />
-                        Would relax
-                      </span>
+        {/* Single optimal solution: clean card with NO meaningless radio selector */}
+        {singleOption ? (
+          <div className="lb-option-card is-single is-selected">
+            <div className="lb-option-content">
+              <div className="lb-option-top">
+                <span className="lb-option-title">
+                  Reconsider {pluralize(singleOption.removedEdges.length, 'dependency', 'dependencies')}
+                </span>
+                <span className="lb-badge lb-badge-warning">
+                  <Scissors size={11} aria-hidden="true" />
+                  {isPreviewing ? 'Simulated change' : 'Suggested change'}
+                </span>
+              </div>
+              <ul className="lb-option-links">
+                {singleOption.removedEdges.map((edge) => (
+                  <li
+                    key={edge.id}
+                    className="lb-option-link-item"
+                    onMouseEnter={() => onHighlightEdge(edge.id)}
+                    onMouseLeave={() => onHighlightEdge(null)}
+                  >
+                    <span className="lb-key-pair">
+                      <span className="lb-key-chip">{edge.from}</span>
+                      <span aria-hidden="true">→</span>
+                      <span className="lb-key-chip">{edge.to}</span>
+                    </span>
+                    <span className="lb-option-link-text">
+                      {formatRelationshipSentence(edge, nodeMap)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : (
+          <fieldset className="lb-options-fieldset">
+            <legend className="lb-sr-only">
+              Choose an equivalent option to simulate
+            </legend>
+            <div className="lb-options-list">
+              {options.map((option) => {
+                const isSelected = activeOption?.key === option.key;
+                const optionId = `${radioGroupName}-${option.index}`;
+                return (
+                  <label
+                    key={option.key}
+                    htmlFor={optionId}
+                    className={`lb-option-card ${isSelected ? 'is-selected' : ''}`}
+                  >
+                    <input
+                      id={optionId}
+                      type="radio"
+                      name={radioGroupName}
+                      className="lb-option-radio"
+                      checked={isSelected}
+                      onChange={() => onSelectCandidate(option.key)}
+                    />
+                    <div className="lb-option-content">
+                      <div className="lb-option-top">
+                        <span className="lb-option-title">
+                          Option {option.index + 1} · Reconsider{' '}
+                          {pluralize(option.removedEdges.length, 'dependency', 'dependencies')}
+                        </span>
+                        <span className="lb-badge lb-badge-warning">
+                          <Scissors size={11} aria-hidden="true" />
+                          {isPreviewing && isSelected ? 'Simulated change' : 'Suggested'}
+                        </span>
+                      </div>
+                      <ul className="lb-option-links">
+                        {option.removedEdges.map((edge) => (
+                          <li
+                            key={edge.id}
+                            className="lb-option-link-item"
+                            onMouseEnter={() => onHighlightEdge(edge.id)}
+                            onMouseLeave={() => onHighlightEdge(null)}
+                          >
+                            <span className="lb-key-pair">
+                              <span className="lb-key-chip">{edge.from}</span>
+                              <span aria-hidden="true">→</span>
+                              <span className="lb-key-chip">{edge.to}</span>
+                            </span>
+                            <span className="lb-option-link-text">
+                              {formatRelationshipSentence(edge, nodeMap)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="lb-option-links">
-                      {option.removedEdges.map((edge) => (
-                        <li
-                          key={edge.id}
-                          className="lb-option-link-item"
-                          onMouseEnter={() => onHighlightEdge(edge.id)}
-                          onMouseLeave={() => onHighlightEdge(null)}
-                        >
-                          <span className="lb-key-pair">
-                            <span className="lb-key-chip">{edge.from}</span>
-                            <span aria-hidden="true">→</span>
-                            <span className="lb-key-chip">{edge.to}</span>
-                          </span>
-                          <span className="lb-option-link-text">
-                            {formatRelationshipSentence(edge, nodeMap)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-
-        {activeOption && (
-          <div className="lb-compare-strip" aria-label="Before and after comparison">
-            <div className="lb-compare-cell">
-              <span className="lb-compare-label">Current</span>
-              <span className="lb-compare-value">
-                {originalMetrics.cyclicLinkCount} in loops · {originalMetrics.readyTaskCount} ready
-              </span>
+                  </label>
+                );
+              })}
             </div>
-            <ArrowRight size={14} className="lb-compare-arrow" aria-hidden="true" />
-            <div className="lb-compare-cell is-after">
-              <span className="lb-compare-label">After relaxing</span>
-              <span className="lb-compare-value">
-                {activeOption.afterMetrics.cyclicLinkCount} in loops ·{' '}
-                {activeOption.afterMetrics.readyTaskCount} ready (
-                {activeOption.afterMetrics.readyTaskIds.join(', ') || 'none'})
-              </span>
-            </div>
-          </div>
+          </fieldset>
         )}
 
         {activeOption && (
-          <div className="lb-action-row">
-            {!isPreviewing ? (
-              <button
-                ref={previewButtonRef}
-                type="button"
-                className="lb-btn lb-btn-primary"
-                onClick={onEnterPreview}
-              >
-                <Eye size={14} aria-hidden="true" />
-                Preview simulation
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="lb-btn lb-btn-secondary"
-                onClick={onExitPreview}
-              >
-                Restore original view
-              </button>
-            )}
-          </div>
+          <>
+            <div className="lb-compare-strip" aria-label="Before and after comparison">
+              <div className="lb-compare-cell">
+                <span className="lb-compare-label">Before</span>
+                <span className="lb-compare-value">
+                  {pluralize(originalMetrics.cyclicLinkCount, 'circular link', 'circular links')} ·{' '}
+                  {pluralize(originalMetrics.readyTaskCount, 'task', 'tasks')} ready
+                </span>
+              </div>
+              <ArrowRight size={14} className="lb-compare-arrow" aria-hidden="true" />
+              <div className="lb-compare-cell is-after">
+                <span className="lb-compare-label">After preview</span>
+                <span className="lb-compare-value">
+                  {pluralize(activeOption.afterMetrics.cyclicLinkCount, 'circular link', 'circular links')} ·{' '}
+                  {pluralize(activeOption.afterMetrics.readyTaskCount, 'task', 'tasks')} ready
+                  {activeOption.afterMetrics.readyTaskIds.length > 0
+                    ? ` (${activeOption.afterMetrics.readyTaskIds.join(', ')})`
+                    : ''}
+                </span>
+              </div>
+            </div>
+
+            <p className="lb-why-note">{whyItWorks}</p>
+
+            <div className="lb-action-row">
+              {!isPreviewing ? (
+                <button
+                  ref={previewButtonRef}
+                  type="button"
+                  className="lb-btn lb-btn-primary"
+                  onClick={onEnterPreview}
+                >
+                  <Eye size={14} aria-hidden="true" />
+                  Preview simulation
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="lb-btn lb-btn-secondary"
+                  onClick={onExitPreview}
+                >
+                  Restore original view
+                </button>
+              )}
+              <span className="lb-readonly-hint">Read-only · Jira is not changed</span>
+            </div>
+          </>
         )}
       </section>
 
@@ -416,32 +467,31 @@ export function Alternatives({
           aria-labelledby={previewHeadingId}
         >
           <div className="lb-preview-heading-row">
-            <span className="lb-badge lb-badge-simulation">Simulation</span>
+            <span className="lb-badge lb-badge-simulation">Simulation resolved</span>
             <h2 id={previewHeadingId} className="lb-section-heading">
-              Proposed sequence
+              Valid execution order
             </h2>
           </div>
 
           <p className="lb-preview-note">
-            Relaxing{' '}
+            Simulating reconsidering{' '}
             <strong>
               {activeOption.removedEdges.map(formatEdgeShortPair).join(' and ')}
             </strong>{' '}
-            leaves <strong>{activeOption.afterMetrics.cyclicLinkCount}</strong> circular links.
-            Existing Jira links remain unchanged.
+            leaves <strong>0 circular links</strong>. No Jira links have been modified.
           </p>
 
           {protectedEdges.length > 0 && (
             <p className="lb-preview-locks">
               <Lock size={12} aria-hidden="true" />
-              Preserved locks: {protectedEdges.map(formatEdgeShortPair).join(', ')}
+              Protected links kept: {protectedEdges.map(formatEdgeShortPair).join(', ')}
             </p>
           )}
 
           {renderExecutionOrder(
             activeOption.orderedTasks,
             activeReadySet,
-            'Valid execution order if relaxed',
+            'Tasks can run in this order',
           )}
         </section>
       )}
