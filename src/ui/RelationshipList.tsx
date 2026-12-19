@@ -30,7 +30,7 @@ export function RelationshipList({
   onClearLocks,
   onHighlightEdge,
 }: RelationshipListProps) {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
   const headingId = useId();
   const contentId = useId();
   const orderedEdges = sortEdgesForDisplay(edges, edgeMetaById);

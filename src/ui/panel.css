@@ -434,7 +434,8 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     'rail'
-    'diagram';
+    'diagram'
+    'protections';
   gap: var(--lb-space-2);
   align-items: start;
 }
@@ -443,6 +444,8 @@
   grid-area: diagram;
   min-width: 0;
 }
+
+.lb-protections { grid-area: protections; min-width: 0; }
 
 .lb-workspace-rail {
   grid-area: rail;
@@ -493,7 +496,7 @@
 @container lb-panel (min-width: 840px) {
   .lb-workspace:not(.is-expanded) {
     grid-template-columns: minmax(0, 1fr) 356px;
-    grid-template-areas: 'diagram rail';
+    grid-template-areas: 'diagram rail' 'protections protections';
     gap: var(--lb-space-3);
   }
 
@@ -506,7 +509,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'diagram'
-      'rail';
+      'rail'
+      'protections';
   }
 }
 
@@ -717,7 +721,7 @@
   border: 1px solid var(--lb-border);
   background: var(--lb-surface);
   color: var(--lb-text-subtle);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   pointer-events: all;
@@ -1346,3 +1350,35 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+.lb-rounds {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.lb-rounds li, .lb-rounds li > div, .lb-copy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.lb-rounds li { padding: 4px 0; }
+.lb-rounds strong { min-width: 64px; font-size: 12px; }
+.lb-rounds li:first-child strong { color: var(--lb-success-text); }
+.lb-rounds button, .lb-preview-section summary { cursor: pointer; }
+.lb-rounds button:hover { border-color: var(--lb-brand-border); }
+.lb-copy, .lb-preview-section summary { font-size: 12px; margin-top: 8px; }
+.lb-copy textarea {
+  flex-basis: 100%;
+  min-width: 0;
+  background: var(--lb-surface);
+  color: var(--lb-text);
+  border: 1px solid var(--lb-border);
+  padding: 8px;
+  font: inherit;
+}
+.lb-proof { margin-top: 8px; font-size: 13px; }
+.lb-proof summary { cursor: pointer; color: var(--lb-brand-text); font-weight: 600; }
+.lb-proof p { margin: 6px 0; color: var(--lb-text-subtle); }
+.lb-proof ul { list-style: none; margin: 0; padding: 0; font: 12px/1.8 var(--lb-font-mono); }
+.lb-proof strong { color: var(--lb-warning-text); }

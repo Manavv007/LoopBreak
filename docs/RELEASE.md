@@ -12,7 +12,11 @@
 
 ## Judge walkthrough
 
-Open a Jira issue and select LoopBreak in the issue actions. Choose **Try example**. Choose **Preview simulation**, confirm there are no circular links and B is ready, then **Restore original view**. Under **Protect relationships**, check A → B. Compare the two-change options. Protect B → C and C → A as well to see the protected loop. Choose **Reset all locks**.
+1. Open a Jira issue and choose **View app actions → LoopBreak**. Select **Try example**.
+2. Expand **See two loops that share this dependency**. Both A → B → C → A and A → B → D → A use A → B.
+3. Choose **Preview simulation**. B becomes ready. C and D can follow in parallel. A and E can follow them. E is downstream of a loop but never part of one. Groups describe one possible sequence based on visible links, with no duration estimates.
+4. Choose **Copy summary** to copy a key-only plan. If clipboard access is unavailable, select the text and copy manually. Review issue keys before sharing. Nothing is posted to Jira.
+5. Choose **Restore original view**. Expand **Protect relationships** below the map and check A → B. Compare the two-change options. Protect B → C and C → A as well to see the protected loop. Choose **Reset all locks**.
 
 For a live test, create five ordinary issues on a test project with issue linking enabled. The person seeding the example needs permission to create and link issues. Use real generated keys for the following aliases. Choose **blocks** from the left-hand issue.
 

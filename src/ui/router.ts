@@ -23,6 +23,7 @@ export type RoutedEdge = {
   targetSide: PortSide;
   points: Point[];
   path: string;
+  labelHalfWidth: number;
   labelX: number;
   labelY: number;
   isSelfLoop: boolean;
@@ -40,7 +41,10 @@ const CORNER_RADIUS = 10;
 const TURN_PENALTY = 64;
 const LANE_REUSE_PENALTY = 18;
 const OUTER_LANE_STEP = 28;
-const LABEL_HALF_W = 34;
+// Allow room for both monospace issue keys, the arrow, padding and a state icon.
+function labelRadius(edge: Link) {
+  return Math.ceil(((edge.from.length + edge.to.length + 3) * 7.5 + 30) / 2);
+}
 const LABEL_HALF_H = 12;
 
 type Segment = {
@@ -398,6 +402,7 @@ function routeOrthogonalAStar(
 function chooseLabelPosition(
   points: readonly Point[],
   nodeRects: readonly NodeRect[],
+  halfWidth: number,
   placedLabels: readonly { x: number; y: number; w: number; h: number }[],
 ): Point {
   const candidates: { p: Point; score: number }[] = [];
@@ -410,9 +415,9 @@ function chooseLabelPosition(
     const samples = len > 110 ? [0.5, 0.35, 0.65] : [0.5];
     for (const t of samples) {
       const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-      const lx = p.x - LABEL_HALF_W;
+      const lx = p.x - halfWidth;
       const ly = p.y - LABEL_HALF_H;
-      const lw = LABEL_HALF_W * 2;
+      const lw = halfWidth * 2;
       const lh = LABEL_HALF_H * 2;
 
       let penalty = 0;
@@ -624,11 +629,12 @@ export function routeGraphEdges(
       usedSegments.set(key, (usedSegments.get(key) ?? 0) + 1);
     }
 
-    const labelPt = chooseLabelPosition(points, nodeRects, placedLabels);
+    const halfWidth = labelRadius(plan.edge);
+    const labelPt = chooseLabelPosition(points, nodeRects, halfWidth, placedLabels);
     placedLabels.push({
-      x: labelPt.x - LABEL_HALF_W,
+      x: labelPt.x - halfWidth,
       y: labelPt.y - LABEL_HALF_H,
-      w: LABEL_HALF_W * 2,
+      w: halfWidth * 2,
       h: LABEL_HALF_H * 2,
     });
 
@@ -640,6 +646,7 @@ export function routeGraphEdges(
       targetSide: plan.targetSide,
       points,
       path: buildRoundedOrthogonalPath(points),
+      labelHalfWidth: halfWidth,
       labelX: labelPt.x,
       labelY: labelPt.y,
       isSelfLoop: false,
@@ -665,13 +672,14 @@ export function routeGraphEdges(
           { x: cx + 18, y: rect.y - loopSize },
           { x: cx + 18, y: rect.y },
         ];
+    const halfWidth = labelRadius(edge);
     const labelPt = isTB
-      ? { x: rect.x - loopSize - 8, y: cy }
+      ? { x: rect.x - Math.max(loopSize + 8, halfWidth + 6), y: cy }
       : { x: cx, y: rect.y - loopSize - 2 };
     placedLabels.push({
-      x: labelPt.x - LABEL_HALF_W,
+      x: labelPt.x - halfWidth,
       y: labelPt.y - LABEL_HALF_H,
-      w: LABEL_HALF_W * 2,
+      w: halfWidth * 2,
       h: LABEL_HALF_H * 2,
     });
 
@@ -683,6 +691,7 @@ export function routeGraphEdges(
       targetSide: isTB ? 'left' : 'top',
       points,
       path: buildRoundedOrthogonalPath(points, 8),
+      labelHalfWidth: halfWidth,
       labelX: labelPt.x,
       labelY: labelPt.y,
       isSelfLoop: true,
