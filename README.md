@@ -2,6 +2,10 @@
 
 Explore circular Jira dependencies and simulate which relationships to renegotiate. All previews run locally in memory. The shell reads standard English Blocks links as the current Jira viewer.
 
+[Support](https://github.com/Manavv007/LoopBreak/issues) · [Privacy policy](PRIVACY.md) · [Terms of service](TERMS.md)
+
+Support requests are public. Use sample tasks and omit private Jira data.
+
 ## Run the standalone example
 
 Use Node 24.22.1 or a newer 24.x release. From the repository root run:

@@ -124,3 +124,7 @@ Base 7cb7d71. After the Phase 3 UI handoff, this integration updates the panel a
 Compare dependency rounds before and after each candidate to distinguish existing roots, newly ready tasks and work that can proceed later. Keep summaries local and omit titles. The production manifest, solver bounds and scanner are unchanged.
 
 Local verification passed typechecking, 38 Node tests and 7 Chromium tests including the production build, a simulated Forge context, clipboard denial, partial coverage, and accessibility checks. The earlier live Jira rehearsal established the one-change, two-change and protected-loop sequence. Repeat the new walkthrough on development after merge, including the real iframe clipboard behavior, before production distribution.
+
+## Distribution documents · 19 December
+
+Production deployment reported successful on the build following ffaccd7. Checked the read scope, Jira fields, in-memory analysis and user-triggered clipboard path. Verified GitHub Issues offers New issue on the public repository. The owner should review the proposed terms and privacy disclosures before merging and using the main-branch URLs for external distribution. No runtime changes.
