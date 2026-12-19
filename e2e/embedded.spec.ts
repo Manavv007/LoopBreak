@@ -40,6 +40,11 @@ test('embedded scan reads five issues once and computes previews locally', async
   expect(reads.sort()).toEqual(expected);
   const headline = panel.locator('.lb-summary-headline');
   await expect(headline).toHaveText('1 dependency to revisit');
+  await expect(panel.locator(".lb-graph-edge.is-cycle")).not.toHaveCount(0);
+  await panel.getByRole("button",{name:"Preview simulation"}).click();
+  await expect(panel.getByText("Simulation resolved",{exact:true})).toBeVisible();
+  await expect(panel.locator(".lb-graph-edge.is-cycle")).toHaveCount(0);
+  await panel.getByRole("button",{name:"Restore original view"}).click();
   const lock = (from: number, to: number) => panel.getByRole('checkbox', {name: new RegExp('LB-' + from + '.*LB-' + to)});
   await lock(1, 2).check();
   await expect(headline).toHaveText('2 dependencies to revisit');
@@ -89,4 +94,30 @@ test('restricted root offers a safe retry and partial neighbors display coverage
   await expect(panel.getByText(/3 issues · 3 links · Visible/)).toBeVisible();
   await expect(panel.getByText('One or more linked issues could not be read.')).toBeVisible();
   await expect(panel.locator('body')).not.toContainText('Hidden information');
+});
+
+test('a stalled Forge context can be retried without stale reads', async ({page}) => {
+  await page.clock.install();
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  let pending = false;
+  let reads = 0;
+  await page.route('**/bridge.fixture.mjs*', async route => {
+    pending = true;
+    await gate;
+    await route.continue();
+  });
+  await page.route('**/rest/api/3/issue/**', route => {
+    reads++;
+    return route.fulfill({json:{key:'LB-1',fields:{summary:'Solo',issuelinks:[]}}});
+  });
+  await page.setContent('<iframe src="' + origin + '"></iframe>', {waitUntil:'domcontentloaded'});
+  const panel = page.frameLocator('iframe');
+  await expect.poll(() => pending).toBe(true);
+  await page.clock.fastForward(16000);
+  await expect(panel.getByRole('alert')).toContainText('too long');
+  resume();
+  await panel.getByRole('button',{name:'Refresh Jira'}).click();
+  await expect(panel.getByText(/1 issue · 0 links/)).toBeVisible();
+  expect(reads).toBe(1);
 });
