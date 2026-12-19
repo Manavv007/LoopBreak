@@ -7,8 +7,8 @@
 ## Current handoff
 
 - [x] Sample, solver and five Node tests on main.
-- [x] Initial `scanJira(requestJira, rootKey)` on the Codex branch. It scans sequentially, matches English descriptions and returns nodes, edges and gaps.
-- [ ] All evidence below. The early adapter check used mock data. Real installation remains pending.
+- [x] Integrated `scanJira(requestJira, rootKey)`. It scans in batches of three, matches English descriptions and returns nodes, edges and gaps.
+- [ ] Production distribution and independent installation. Development installation succeeded.
 
 ## C1 · First 90 minutes
 
@@ -106,3 +106,13 @@ Run node scripts/scan-benchmark.mjs to repeat the 20-issue star fixture with 25 
 npm run typecheck, npm test (28 tests) and npm run test:e2e (4 Chromium checks including production build) passed locally. The integrated controls triggered no extra reads after three lock actions in the mock iframe. A restricted root supports retry and a missing neighbor leaves a scoped result.
 
 Next check the refined UI against the same embedded suite. The Forge registration and real Jira tests still require the owner's authenticated environment.
+
+## Phase 3 integration · 19 December
+
+Base d0501fe on top of cf910c8. The embedded shell reuses Jira’s panel heading, fixes singular counts and offers a retry if the Bridge import or context stalls. The startup timer starts only after JavaScript loads. DNS failures before the iframe loads still need browser or network troubleshooting.
+
+The default test command includes the UI routing suite. The embedded test exercises preview, restore, protection and the no-extra-reads invariant. A stalled import test checks retry, stale-read suppression and singular copy.
+
+Local verification on Node 24.24.0 passed typechecking, 32 Node tests, the Vite production build and five Chromium tests including axe on the narrow standalone view. Chromium came from a temporary test installation outside the repository. No runtime dependencies, scopes or app ID changed.
+
+Next deploy this revision to development and repeat the live walkthrough from docs/RELEASE.md before any production release.

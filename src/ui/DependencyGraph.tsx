@@ -33,10 +33,15 @@ import {
   computeGraphLayout,
   NODE_HEIGHT,
   NODE_WIDTH,
-  type GraphLayoutBounds,
   type LayoutDirection,
 } from './layout';
 import type { EdgeVisualMeta, NodeInspection } from './model';
+import {
+  routeGraphEdges,
+  type NodeRect,
+  type PortSide,
+  type RoutedEdge,
+} from './router';
 
 type TaskNodeData = {
   task: Task;
@@ -47,18 +52,15 @@ type TaskNodeData = {
   isSelected: boolean;
   isConnectedToSelected: boolean;
   isDimmed: boolean;
-  rankdir: LayoutDirection;
 };
 
 type DependencyEdgeData = {
   link: Link;
   meta: EdgeVisualMeta;
-  backLaneIndex: number;
+  routed: RoutedEdge;
   isPreviewing: boolean;
   isHighlighted: boolean;
   isDimmed: boolean;
-  rankdir: LayoutDirection;
-  bounds: GraphLayoutBounds;
   onHighlightEdge: (edgeId: string | null) => void;
 };
 
@@ -71,12 +73,19 @@ const READ_ONLY_ARIA_CONFIG: Partial<AriaLabelConfig> = {
   'node.a11yDescription.keyboardDisabled':
     'Task node in read-only dependency diagram.',
   'edge.a11yDescription.default':
-    'Blocking relationship. Use the relationships list to protect or unlock this link.',
+    'Blocking relationship. Use the relationships section to protect or unlock this dependency.',
   'controls.ariaLabel': 'Diagram viewport controls',
   'controls.zoomIn.ariaLabel': 'Zoom in diagram',
   'controls.zoomOut.ariaLabel': 'Zoom out diagram',
   'controls.fitView.ariaLabel': 'Fit diagram to view',
 };
+
+const HANDLE_SIDES: { id: PortSide; position: Position }[] = [
+  { id: 'top', position: Position.Top },
+  { id: 'right', position: Position.Right },
+  { id: 'bottom', position: Position.Bottom },
+  { id: 'left', position: Position.Left },
+];
 
 const TaskNode = memo(function TaskNode({ data }: NodeProps<TaskFlowNode>) {
   const {
@@ -88,10 +97,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<TaskFlowNode>) {
     isSelected,
     isConnectedToSelected,
     isDimmed,
-    rankdir,
   } = data;
-  const targetPos = rankdir === 'LR' ? Position.Left : Position.Top;
-  const sourcePos = rankdir === 'LR' ? Position.Right : Position.Bottom;
 
   const classes = [
     'lb-graph-node',
@@ -108,12 +114,16 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<TaskFlowNode>) {
 
   return (
     <div className={classes} title={`${task.id}: ${task.label}`}>
-      <Handle
-        type="target"
-        position={targetPos}
-        isConnectable={false}
-        className="lb-graph-handle"
-      />
+      {HANDLE_SIDES.map((side) => (
+        <Handle
+          key={`t-${side.id}`}
+          id={`t-${side.id}`}
+          type="target"
+          position={side.position}
+          isConnectable={false}
+          className="lb-graph-handle"
+        />
+      ))}
       <div className="lb-graph-node-header">
         <span className="lb-graph-node-key">{task.id}</span>
         <span className="lb-graph-node-badges">
@@ -128,144 +138,28 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<TaskFlowNode>) {
         </span>
       </div>
       <div className="lb-graph-node-label">{task.label}</div>
-      <Handle
-        type="source"
-        position={sourcePos}
-        isConnectable={false}
-        className="lb-graph-handle"
-      />
+      {HANDLE_SIDES.map((side) => (
+        <Handle
+          key={`s-${side.id}`}
+          id={`s-${side.id}`}
+          type="source"
+          position={side.position}
+          isConnectable={false}
+          className="lb-graph-handle"
+        />
+      ))}
     </div>
   );
 });
 
-function computeEdgeGeometry(
-  sourceX: number,
-  sourceY: number,
-  targetX: number,
-  targetY: number,
-  rankdir: LayoutDirection,
-  meta: EdgeVisualMeta,
-  backLaneIndex: number,
-  bounds: GraphLayoutBounds,
-): { path: string; labelX: number; labelY: number } {
-  if (meta.isSelfLoop) {
-    const nodeCenterX = (sourceX + targetX) / 2;
-    const nodeCenterY = (sourceY + targetY) / 2;
-    if (rankdir === 'TB') {
-      const leftX = nodeCenterX - NODE_WIDTH / 2;
-      const startY = nodeCenterY - 12;
-      const endY = nodeCenterY + 12;
-      const apexX = leftX - 48;
-      const path = `M ${leftX} ${startY} C ${apexX} ${startY - 16}, ${apexX} ${endY + 16}, ${leftX} ${endY}`;
-      const labelX = 0.25 * leftX + 0.75 * apexX;
-      return { path, labelX, labelY: nodeCenterY };
-    }
-    const topY = Math.min(sourceY, targetY) - NODE_HEIGHT / 2;
-    const startX = nodeCenterX - 20;
-    const endX = nodeCenterX + 20;
-    const apexY = topY - 40;
-    const path = `M ${startX} ${topY} C ${startX - 18} ${apexY}, ${endX + 18} ${apexY}, ${endX} ${topY}`;
-    const labelY = 0.25 * topY + 0.75 * apexY;
-    return { path, labelX: nodeCenterX, labelY };
-  }
-
-  const laneStep = rankdir === 'TB' ? 84 : 46;
-  const laneOffset =
-    meta.parallelCount > 1
-      ? (meta.parallelIndex - (meta.parallelCount - 1) / 2) * laneStep
-      : 0;
-
-  const isBackwardLR = rankdir === 'LR' && sourceX >= targetX - 16;
-  const isBackwardTB = rankdir === 'TB' && sourceY >= targetY - 16;
-
-  if (isBackwardLR) {
-    const baseArcY = Math.max(bounds.maxY + 34, Math.max(sourceY, targetY) + 54);
-    const arcY = baseArcY + backLaneIndex * 34;
-    const c1x = sourceX + 36;
-    const c2x = targetX - 36;
-    const path = `M ${sourceX} ${sourceY} C ${c1x} ${arcY}, ${c2x} ${arcY}, ${targetX} ${targetY}`;
-    const labelX = (sourceX + targetX) / 2;
-    const labelY = 0.125 * sourceY + 0.375 * arcY + 0.375 * arcY + 0.125 * targetY;
-    return { path, labelX, labelY };
-  }
-
-  if (isBackwardTB) {
-    const baseArcX = Math.max(bounds.maxX + 46, Math.max(sourceX, targetX) + 86);
-    const arcX = baseArcX + backLaneIndex * 40;
-    const c1y = sourceY + 32;
-    const c2y = targetY - 32;
-    const path = `M ${sourceX} ${sourceY} C ${arcX} ${c1y}, ${arcX} ${c2y}, ${targetX} ${targetY}`;
-    const labelX = 0.125 * sourceX + 0.375 * arcX + 0.375 * arcX + 0.125 * targetX;
-    const labelY = (sourceY + targetY) / 2;
-    return { path, labelX, labelY };
-  }
-
-  const dx = targetX - sourceX;
-  const dy = targetY - sourceY;
-  const length = Math.hypot(dx, dy) || 1;
-  const nx = -dy / length;
-  const ny = dx / length;
-
-  if (meta.parallelCount > 1) {
-    const midX = (sourceX + targetX) / 2 + nx * laneOffset;
-    const midY = (sourceY + targetY) / 2 + ny * laneOffset;
-    const path = `M ${sourceX} ${sourceY} Q ${midX} ${midY} ${targetX} ${targetY}`;
-    // Stagger t along the curve so parallel edge pills separate vertically as well as laterally.
-    const t = 0.3 + (meta.parallelIndex / (meta.parallelCount - 1)) * 0.4;
-    const omt = 1 - t;
-    const labelX = omt * omt * sourceX + 2 * omt * t * midX + t * t * targetX;
-    const labelY = omt * omt * sourceY + 2 * omt * t * midY + t * t * targetY;
-    return { path, labelX, labelY };
-  }
-
-  const curveTension =
-    rankdir === 'LR'
-      ? Math.max(24, Math.abs(dx) * 0.34)
-      : Math.max(22, Math.abs(dy) * 0.34);
-  const c1x = rankdir === 'LR' ? sourceX + curveTension : sourceX;
-  const c1y = rankdir === 'LR' ? sourceY : sourceY + curveTension;
-  const c2x = rankdir === 'LR' ? targetX - curveTension : targetX;
-  const c2y = rankdir === 'LR' ? targetY : targetY - curveTension;
-  const path = `M ${sourceX} ${sourceY} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${targetX} ${targetY}`;
-  const labelX = 0.125 * sourceX + 0.375 * c1x + 0.375 * c2x + 0.125 * targetX;
-  const labelY = 0.125 * sourceY + 0.375 * c1y + 0.375 * c2y + 0.125 * targetY;
-  return { path, labelX, labelY };
-}
-
 const DependencyEdge = memo(function DependencyEdge({
   id,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
   markerEnd,
   data,
 }: EdgeProps<DependencyFlowEdge>) {
   if (!data) return null;
-  const {
-    link,
-    meta,
-    backLaneIndex,
-    isPreviewing,
-    isHighlighted,
-    isDimmed,
-    rankdir,
-    bounds,
-    onHighlightEdge,
-  } = data;
+  const { link, meta, routed, isPreviewing, isHighlighted, isDimmed, onHighlightEdge } = data;
 
-  const { path, labelX, labelY } = computeEdgeGeometry(
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    rankdir,
-    meta,
-    backLaneIndex,
-    bounds,
-  );
-
-  // Use active cycle state from cyclicEdgeIds (recomputed during simulation).
   const isActiveCycle = meta.inCycle;
   const stateClass = meta.isProposedRemoval
     ? 'is-proposed'
@@ -288,16 +182,16 @@ const DependencyEdge = memo(function DependencyEdge({
           : 'var(--lb-edge-stroke)';
 
   const opacity = isDimmed
-    ? 0.22
+    ? 0.2
     : isPreviewing && meta.isProposedRemoval
-      ? 0.58
+      ? 0.56
       : 1;
 
   return (
     <>
       <BaseEdge
         id={id}
-        path={path}
+        path={routed.path}
         markerEnd={markerEnd}
         interactionWidth={22}
         className={`lb-graph-edge ${stateClass} ${isHighlighted ? 'is-highlighted' : ''}`}
@@ -306,9 +200,9 @@ const DependencyEdge = memo(function DependencyEdge({
           strokeWidth: isHighlighted
             ? 2.8
             : meta.isProposedRemoval || isActiveCycle || meta.isProtected
-              ? 2.1
+              ? 2.05
               : 1.5,
-          strokeDasharray: meta.isProposedRemoval ? '5 4' : undefined,
+          strokeDasharray: meta.isProposedRemoval ? '6 4' : undefined,
           opacity,
         }}
       />
@@ -316,7 +210,7 @@ const DependencyEdge = memo(function DependencyEdge({
         <div
           className={`lb-edge-pill nodrag nopan ${stateClass} ${isHighlighted ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
           style={{
-            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            transform: `translate(-50%, -50%) translate(${routed.labelX}px, ${routed.labelY}px)`,
           }}
           onMouseEnter={() => onHighlightEdge(link.id)}
           onMouseLeave={() => onHighlightEdge(null)}
@@ -376,30 +270,69 @@ function InnerDependencyGraph({
   onHighlightEdge,
   onSelectNode,
 }: DependencyGraphProps) {
-  const { fitView, fitBounds, zoomIn, zoomOut } = useReactFlow();
+  const { fitBounds, zoomIn, zoomOut } = useReactFlow();
   const headingId = useId();
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const lastFitSigRef = useRef<string>('');
 
-  const layout = useMemo(
-    () => computeGraphLayout(nodes, edges, layoutDirection),
-    // Layout recalculates only when graph identity or meaningful orientation bucket changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layoutKey],
-  );
+  // Compute deterministic node layout and obstacle-aware orthogonal routes ONCE per revision & orientation.
+  const { layout, routedById, visualBounds } = useMemo(() => {
+    const computed = computeGraphLayout(nodes, edges, layoutDirection);
+    const rects: NodeRect[] = nodes.map((node) => ({
+      id: node.id,
+      x: computed.positions[node.id]?.x ?? 0,
+      y: computed.positions[node.id]?.y ?? 0,
+      width: NODE_WIDTH,
+      height: NODE_HEIGHT,
+    }));
+    const routed = routeGraphEdges(rects, edges, layoutDirection);
 
-  // Adaptive canvas height based on laid-out graph height so small graphs don't leave dead space.
-  const canvasHeight = useMemo(() => {
-    const extraArc =
-      (layout.hasBackEdge && layoutDirection === 'LR' ? 88 : 28) +
-      (layout.hasSelfLoop ? 52 : 0);
-    const natural = layout.bounds.height + extraArc + 40;
-    if (isExpanded) {
-      return Math.max(420, Math.min(580, Math.max(natural, 440)));
+    let minX = computed.bounds.minX;
+    let minY = computed.bounds.minY;
+    let maxX = computed.bounds.maxX;
+    let maxY = computed.bounds.maxY;
+
+    for (const r of routed.values()) {
+      for (const p of r.points) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (r.labelX - 38 < minX) minX = r.labelX - 38;
+      if (r.labelX + 38 > maxX) maxX = r.labelX + 38;
+      if (r.labelY - 16 < minY) minY = r.labelY - 16;
+      if (r.labelY + 16 > maxY) maxY = r.labelY + 16;
     }
-    const maxNormal = layoutDirection === 'LR' ? 360 : 390;
-    return Math.max(248, Math.min(maxNormal, natural));
-  }, [layout, layoutDirection, isExpanded]);
+
+    if (!Number.isFinite(minX)) {
+      minX = 0;
+      minY = 0;
+      maxX = NODE_WIDTH;
+      maxY = NODE_HEIGHT;
+    }
+
+    return {
+      layout: computed,
+      routedById: routed,
+      visualBounds: {
+        x: minX - 18,
+        y: minY - 18,
+        width: Math.max(NODE_WIDTH, maxX - minX + 36),
+        height: Math.max(NODE_HEIGHT, maxY - minY + 36),
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey]);
+
+  const canvasHeight = useMemo(() => {
+    const natural = visualBounds.height + 16;
+    if (isExpanded) {
+      return Math.max(400, Math.min(580, Math.max(natural, 420)));
+    }
+    const maxNormal = layoutDirection === 'LR' ? 360 : 372;
+    return Math.max(220, Math.min(maxNormal, natural));
+  }, [visualBounds.height, layoutDirection, isExpanded]);
 
   const previewOrderIndex = useMemo(() => {
     if (!isPreviewing || !previewOrder) return new Map<string, number>();
@@ -446,7 +379,6 @@ function InnerDependencyGraph({
           isSelected,
           isConnectedToSelected: isConnected && !isSelected,
           isDimmed,
-          rankdir: layoutDirection,
         },
       };
     });
@@ -460,119 +392,80 @@ function InnerDependencyGraph({
     activeLoopTaskIds,
     isPreviewing,
     readyTaskIdsInPreview,
-    layoutDirection,
   ]);
 
-  const backLaneById = useMemo(() => {
-    const map = new Map<string, number>();
-    let idx = 0;
-    for (const link of edges) {
-      if (link.from === link.to) continue;
-      const fromPos = layout.positions[link.from];
-      const toPos = layout.positions[link.to];
-      if (!fromPos || !toPos) continue;
-      const isBack =
-        (layoutDirection === 'LR' && fromPos.x >= toPos.x - 16) ||
-        (layoutDirection === 'TB' && fromPos.y >= toPos.y - 16);
-      if (isBack) {
-        map.set(link.id, idx++);
-      }
-    }
-    return map;
-  }, [edges, layout.positions, layoutDirection]);
-
   const flowEdges = useMemo<DependencyFlowEdge[]>(() => {
-    return edges.map((link) => {
-      const meta: EdgeVisualMeta = edgeMetaById.get(link.id) ?? {
-        id: link.id,
-        inCycle: false,
-        inWitness: false,
-        isProtected: false,
-        isProposedRemoval: false,
-        isSelfLoop: link.from === link.to,
-        isReciprocal: false,
-        parallelIndex: 0,
-        parallelCount: 1,
-      };
+    return edges
+      .map((link): DependencyFlowEdge | null => {
+        const routed = routedById.get(link.id);
+        if (!routed) return null;
 
-      const isDimmed = connectedSets ? !connectedSets.edgeIds.has(link.id) : false;
-      const markerColor = meta.isProposedRemoval
-        ? '#b45309'
-        : meta.inCycle
-          ? '#c9372c'
-          : meta.isProtected
-            ? '#334155'
-            : isPreviewing
-              ? '#1f6f4c'
-              : '#626f86';
+        const meta: EdgeVisualMeta = edgeMetaById.get(link.id) ?? {
+          id: link.id,
+          inCycle: false,
+          inWitness: false,
+          isProtected: false,
+          isProposedRemoval: false,
+          isSelfLoop: link.from === link.to,
+          isReciprocal: false,
+          parallelIndex: 0,
+          parallelCount: 1,
+        };
 
-      return {
-        id: link.id,
-        source: link.from,
-        target: link.to,
-        type: 'dependencyEdge',
-        zIndex: meta.isProposedRemoval || meta.inCycle || highlightedEdgeId === link.id ? 10 : 1,
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          width: 15,
-          height: 15,
-          color: markerColor,
-        },
-        data: {
-          link,
-          meta,
-          backLaneIndex: backLaneById.get(link.id) ?? 0,
-          isPreviewing,
-          isHighlighted: highlightedEdgeId === link.id,
-          isDimmed,
-          rankdir: layoutDirection,
-          bounds: layout.bounds,
-          onHighlightEdge,
-        },
-      };
-    });
+        const isDimmed = connectedSets ? !connectedSets.edgeIds.has(link.id) : false;
+        const markerColor = meta.isProposedRemoval
+          ? '#b45309'
+          : meta.inCycle
+            ? '#c9372c'
+            : meta.isProtected
+              ? '#334155'
+              : isPreviewing
+                ? '#1f6f4c'
+                : '#626f86';
+
+        return {
+          id: link.id,
+          source: link.from,
+          target: link.to,
+          sourceHandle: `s-${routed.sourceSide}`,
+          targetHandle: `t-${routed.targetSide}`,
+          type: 'dependencyEdge',
+          zIndex: meta.isProposedRemoval || meta.inCycle || highlightedEdgeId === link.id ? 10 : 1,
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            width: 14,
+            height: 14,
+            color: markerColor,
+          },
+          data: {
+            link,
+            meta,
+            routed,
+            isPreviewing,
+            isHighlighted: highlightedEdgeId === link.id,
+            isDimmed,
+            onHighlightEdge,
+          },
+        };
+      })
+      .filter((edge): edge is DependencyFlowEdge => edge !== null);
   }, [
     edges,
+    routedById,
     edgeMetaById,
-    backLaneById,
     connectedSets,
     isPreviewing,
     highlightedEdgeId,
-    layoutDirection,
-    layout.bounds,
     onHighlightEdge,
   ]);
 
-  const fitPadding = 0.08;
   const runFit = useCallback(
     (duration = 0) => {
-      if (layout.bounds.width > 0 && (layout.hasSelfLoop || layout.hasBackEdge)) {
-        const padLeft = layout.hasSelfLoop && layoutDirection === 'TB' ? 92 : 20;
-        const padTop = layout.hasSelfLoop && layoutDirection === 'LR' ? 52 : 16;
-        const padBottom = layout.hasBackEdge && layoutDirection === 'LR' ? 84 : 18;
-        const padRight = layout.hasBackEdge && layoutDirection === 'TB' ? 104 : 20;
-        void fitBounds(
-          {
-            x: layout.bounds.minX - padLeft,
-            y: layout.bounds.minY - padTop,
-            width: layout.bounds.width + padLeft + padRight,
-            height: layout.bounds.height + padTop + padBottom,
-          },
-          { padding: 0.06, duration },
-        );
-        return;
-      }
-      void fitView({
-        padding: fitPadding,
-        duration,
-        minZoom: 0.42,
-        maxZoom: 1.15,
-      });
+      void fitBounds(visualBounds, { padding: 0.04, duration });
     },
-    [fitView, fitBounds, layout, layoutDirection],
+    [fitBounds, visualBounds],
   );
 
-  // Fit on layout key, expanded state, or canvas container size change.
   useEffect(() => {
     const el = canvasWrapRef.current;
     if (!el) return;
@@ -580,7 +473,7 @@ function InnerDependencyGraph({
     const triggerFit = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const sig = `${layoutKey}:${isExpanded}:${Math.round(rect.width / 40)}:${Math.round(rect.height / 40)}`;
+      const sig = `${layoutKey}:${isExpanded}:${Math.round(rect.width / 32)}:${Math.round(rect.height / 32)}`;
       if (lastFitSigRef.current === sig) return;
       lastFitSigRef.current = sig;
       requestAnimationFrame(() => runFit(0));
@@ -641,7 +534,7 @@ function InnerDependencyGraph({
             )}
             <span className="lb-legend-item">
               <span className="lb-legend-swatch is-danger" aria-hidden="true" />
-              In loop
+              Circular link
             </span>
             <span className="lb-legend-item">
               <span className="lb-legend-swatch is-protected" aria-hidden="true" />
@@ -649,7 +542,7 @@ function InnerDependencyGraph({
             </span>
             <span className="lb-legend-item">
               <span className="lb-legend-swatch is-warning-dashed" aria-hidden="true" />
-              {isPreviewing ? 'Relaxed' : 'Proposed'}
+              {isPreviewing ? 'Simulated change' : 'Suggested change'}
             </span>
           </div>
         </div>
@@ -738,9 +631,12 @@ function InnerDependencyGraph({
         </ReactFlow>
       </div>
 
-      {/* Docked node inspector on click/selection */}
       {nodeInspection ? (
-        <div className="lb-node-inspector" role="region" aria-label={`Task ${nodeInspection.task.id} connections`}>
+        <div
+          className="lb-node-inspector"
+          role="region"
+          aria-label={`Task ${nodeInspection.task.id} connections`}
+        >
           <div className="lb-node-inspector-header">
             <div className="lb-node-inspector-title">
               <span className="lb-key-chip">{nodeInspection.task.id}</span>
@@ -775,7 +671,9 @@ function InnerDependencyGraph({
                       <span className="lb-key-chip">{otherTask.id}</span>
                       <span>{otherTask.label}</span>
                       {meta?.isProposedRemoval && (
-                        <span className="lb-badge lb-badge-warning">Relaxed</span>
+                        <span className="lb-badge lb-badge-warning">
+                          {isPreviewing ? 'Simulated' : 'Suggested'}
+                        </span>
                       )}
                       {meta?.isProtected && (
                         <span className="lb-badge lb-badge-protected">Protected</span>
@@ -803,7 +701,9 @@ function InnerDependencyGraph({
                       <span className="lb-key-chip">{otherTask.id}</span>
                       <span>{otherTask.label}</span>
                       {meta?.isProposedRemoval && (
-                        <span className="lb-badge lb-badge-warning">Relaxed</span>
+                        <span className="lb-badge lb-badge-warning">
+                          {isPreviewing ? 'Simulated' : 'Suggested'}
+                        </span>
                       )}
                       {meta?.isProtected && (
                         <span className="lb-badge lb-badge-protected">Protected</span>
@@ -817,7 +717,7 @@ function InnerDependencyGraph({
         </div>
       ) : (
         <p className="lb-graph-hint">
-          Click any task node to inspect its incoming blockers and downstream tasks.
+          Select any task to highlight its blockers and downstream work.
         </p>
       )}
     </section>

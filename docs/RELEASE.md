@@ -5,14 +5,14 @@
 ## Installation rehearsal
 
 1. Confirm supported Node and Forge CLI versions, an owner-authorized account and a Jira test site. Register the app once if needed. The app ID must identify the intended owner and project.
-2. From a clean checkout of the release commit, run the build and verification commands in CODEX.md after those scripts land. Run forge lint. Deploy development and test on a linked issue.
+2. From a clean checkout of the release commit, run the build and verification commands in CODEX.md before deploying. Run forge lint. Deploy development and test on a linked issue.
 3. Run `forge deploy -e production`. In Developer Console select Distribution, enable sharing outside the organization for the judges, select Jira and copy the installation link. Keep this app unlicensed and out of Marketplace listing review because those settings prevent link sharing.
 4. Have an authorized installer open the link on an independent site. Confirm only the expected read scope, then try an ordinary viewer. Record the actual menu path, consent screens and steps. A development tunnel must be unnecessary.
 5. Rehearse the following instructions from scratch and replace draft wording with verified labels. If an independent installation is blocked, document the reason and mark it pending.
 
-## Draft judge instructions
+## Judge walkthrough
 
-Open a Jira issue and select LoopBreak in the issue actions. Choose **Try example**. Preview the proposed single change and protect A → B. Compare the resulting two-change options. Protect B → C and C → A as well to see the protected loop. Reset.
+Open a Jira issue and select LoopBreak in the issue actions. Choose **Try example**. Choose **Preview simulation**, confirm there are no circular links and B is ready, then **Restore original view**. Under **Protect relationships**, check A → B. Compare the two-change options. Protect B → C and C → A as well to see the protected loop. Choose **Reset all locks**.
 
 For a live test, create five ordinary issues on a test project with issue linking enabled. The person seeding the example needs permission to create and link issues. Use real generated keys for the following aliases. Choose **blocks** from the left-hand issue.
 
@@ -25,6 +25,12 @@ For a live test, create five ordinary issues on a test project with issue linkin
 | E | Payment reporting | — |
 
 Open A and choose the live scan. Confirm five visible issues, six unique links and the minimum of one. Protect A → B and confirm two. Preview one alternative. The Jira relationships should still match all six originals. For a negative control, create an isolated issue or a simple chain.
+
+## Diagnose a stalled panel
+
+If Jira shows only grey placeholders, open browser Network tools, refresh the issue and filter for `cdn.prod.atlassian-dev.net`. For a name resolution error, compare the exact failed hostname using `nslookup HOSTNAME` and an approved independent resolver. Share only the hostname and error with support. Avoid sharing the full context URL. See [Forge DNS troubleshooting](https://community.developer.atlassian.com/t/forge-app-won-t-load-how-to-spot-and-fix-a-dns-issue/104920).
+
+Once the LoopBreak header renders, a separate 15-second timer guards bridge startup and issue context. The scan then has its own 15-second budget. Choose **Refresh Jira** to retry or **Try example** to work offline with sample data after the bundle loads.
 
 ## Acceptance matrix
 
