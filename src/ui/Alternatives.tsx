@@ -4,13 +4,14 @@ import {
   ArrowRight,
   CheckCircle2,
   Eye,
-  Lock,
   LockOpen,
   Repeat,
   RotateCcw,
   Scissors,
 } from 'lucide-react';
-import type { Link, Result, Task } from './contracts';
+import { resolutionText } from './impact';
+import { ResolutionCopy } from './ResolutionCopy';
+import type { Link, Result, Snapshot, Task } from './contracts';
 import {
   formatEdgeShortPair,
   formatRelationshipSentence,
@@ -21,6 +22,7 @@ import {
 } from './model';
 
 export type AlternativesProps = {
+  snapshot: Snapshot;
   result: Result;
   rootKey: string | null;
   nodeMap: ReadonlyMap<string, Task>;
@@ -47,6 +49,7 @@ function pluralize(count: number, singular: string, plural: string): string {
 }
 
 export function Alternatives({
+  snapshot,
   result,
   rootKey,
   nodeMap,
@@ -272,13 +275,9 @@ export function Alternatives({
   }
 
   const activeReadySet = new Set(activeOption?.afterMetrics.readyTaskIds ?? []);
-  const chainText = formatWitnessChainText(witnessSteps);
   const singleOption = options.length === 1 ? options[0] : null;
-  const firstReadyTaskId = activeOption?.afterMetrics.readyTaskIds[0] ?? null;
-  const firstReadyTask = firstReadyTaskId ? nodeMap.get(firstReadyTaskId) : undefined;
-
-  const whyItWorks = activeOption
-    ? `Reconsidering ${activeOption.removedEdges.map(formatEdgeShortPair).join(' and ')} clears all ${pluralize(originalMetrics.cyclicLinkCount, 'circular link', 'circular links')} affecting ${pluralize(originalMetrics.loopTaskCount, 'task', 'tasks')}${firstReadyTask ? `, letting ${firstReadyTask.id} (${firstReadyTask.label}) start with no remaining blockers.` : '.'}`
+  const copyText = activeOption
+    ? resolutionText(snapshot, activeOption.removedEdges, protectedEdges, activeOption.impact)
     : '';
 
   return (
@@ -291,16 +290,10 @@ export function Alternatives({
                 ? 'Recommended change'
                 : `${options.length} equivalent options`}
             </h2>
-            {protectedEdges.length > 0 ? (
+            {protectedEdges.length > 0 && (
               <p className="lb-section-caption">
                 Keeping {protectedEdges.map(formatEdgeShortPair).join(', ')} protected.
               </p>
-            ) : (
-              chainText && (
-                <p className="lb-section-caption">
-                  Example dependency loop: <span className="lb-mono">{chainText}</span>
-                </p>
-              )
             )}
           </div>
           {canReset && (
@@ -412,6 +405,24 @@ export function Alternatives({
 
         {activeOption && (
           <>
+            {activeOption.examples.length > 0 && (
+              <details className="lb-proof">
+                <summary>
+                  {activeOption.removedEdges.length === 1 && activeOption.examples.length > 1
+                    ? 'See two loops that share this dependency'
+                    : 'Why this change works'}
+                </summary>
+                <p>Each row starts with a suggested link. Keeping it would leave this loop.</p>
+                <ul>
+                  {activeOption.examples.map((path, index) => (
+                    <li key={index}>
+                      <strong>{path[0]} → {path[1]}</strong>
+                      {path.length > 2 && ' → ' + path.slice(2).join(' → ')}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="lb-compare-strip" aria-label="Before and after comparison">
               <div className="lb-compare-cell">
                 <span className="lb-compare-label">Before</span>
@@ -422,18 +433,22 @@ export function Alternatives({
               </div>
               <ArrowRight size={14} className="lb-compare-arrow" aria-hidden="true" />
               <div className="lb-compare-cell is-after">
-                <span className="lb-compare-label">After preview</span>
+                <span className="lb-compare-label">Simulated</span>
                 <span className="lb-compare-value">
                   {pluralize(activeOption.afterMetrics.cyclicLinkCount, 'circular link', 'circular links')} ·{' '}
                   {pluralize(activeOption.afterMetrics.readyTaskCount, 'task', 'tasks')} ready
-                  {activeOption.afterMetrics.readyTaskIds.length > 0
-                    ? ` (${activeOption.afterMetrics.readyTaskIds.join(', ')})`
-                    : ''}
                 </span>
               </div>
             </div>
 
-            <p className="lb-why-note">{whyItWorks}</p>
+            <p className="lb-why-note">
+              {activeOption.impact.newlyReady.length
+                ? <><strong>Newly ready</strong> · {activeOption.impact.newlyReady.join(', ')}</>
+                : 'No additional task can start immediately.'}
+              {activeOption.impact.later.length > 0 && (
+                <> · {activeOption.impact.later.length} more can proceed after prerequisites.</>
+              )}
+            </p>
 
             <div className="lb-action-row">
               {!isPreviewing ? (
@@ -474,25 +489,28 @@ export function Alternatives({
           </div>
 
           <p className="lb-preview-note">
-            Simulating reconsidering{' '}
-            <strong>
-              {activeOption.removedEdges.map(formatEdgeShortPair).join(' and ')}
-            </strong>{' '}
-            leaves <strong>0 circular links</strong>. No Jira links have been modified.
+            Tasks in the same group can run in parallel based on visible links.
           </p>
-
-          {protectedEdges.length > 0 && (
-            <p className="lb-preview-locks">
-              <Lock size={12} aria-hidden="true" />
-              Protected links kept: {protectedEdges.map(formatEdgeShortPair).join(', ')}
-            </p>
-          )}
-
-          {renderExecutionOrder(
-            activeOption.orderedTasks,
-            activeReadySet,
-            'Tasks can run in this order',
-          )}
+          <ol className="lb-rounds" aria-label="One possible dependency schedule">
+            {activeOption.impact.rounds.map((group, index) => (
+              <li key={index}>
+                <strong>{index === 0 ? 'Ready' : 'Group ' + (index + 1)}</strong>
+                <div>
+                  {group.map(id => (
+                    <button type="button" key={id} className="lb-key-chip"
+                      title={nodeMap.get(id)?.label} onClick={() => onSelectNode(id)}>
+                      {id}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ol>
+          <details>
+            <summary>View ordered task titles</summary>
+            {renderExecutionOrder(activeOption.orderedTasks, activeReadySet, 'One valid order')}
+          </details>
+          <ResolutionCopy key={copyText} text={copyText} />
         </section>
       )}
     </>

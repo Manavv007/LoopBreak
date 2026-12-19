@@ -299,8 +299,8 @@ function InnerDependencyGraph({
         if (p.x > maxX) maxX = p.x;
         if (p.y > maxY) maxY = p.y;
       }
-      if (r.labelX - 38 < minX) minX = r.labelX - 38;
-      if (r.labelX + 38 > maxX) maxX = r.labelX + 38;
+      if (r.labelX - r.labelHalfWidth < minX) minX = r.labelX - r.labelHalfWidth;
+      if (r.labelX + r.labelHalfWidth > maxX) maxX = r.labelX + r.labelHalfWidth;
       if (r.labelY - 16 < minY) minY = r.labelY - 16;
       if (r.labelY + 16 > maxY) maxY = r.labelY + 16;
     }

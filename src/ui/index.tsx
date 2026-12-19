@@ -175,6 +175,11 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
     );
   }, [options, resolvedSolution]);
 
+  const previewOrder = useMemo(
+    () => activeOption?.impact.rounds.flat() ?? null,
+    [activeOption],
+  );
+
   const proposedRemovalIds = useMemo(() => {
     if (result.status !== 'solved' || !activeOption) return [];
     return activeOption.solution.removed;
@@ -360,16 +365,15 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
                 tabIndex={-1}
                 className="lb-summary-headline"
               >
-                {summary.headline}
+                {isPreviewing ? 'All visible loops resolved' : summary.headline}
               </h1>
               {isPreviewing && (
                 <span className="lb-badge lb-badge-simulation">Simulation</span>
               )}
-              {snapshot.source === 'jira' && (
-                <span className="lb-badge lb-badge-scope">Visible Blocks links only</span>
-              )}
             </div>
-            <p className="lb-summary-detail">{summary.detail}</p>
+            <p className="lb-summary-detail">
+              {isPreviewing ? 'No loops remain in the simulated links. Jira is unchanged.' : summary.detail}
+            </p>
           </div>
 
           {snapshot.edges.length > 0 && (
@@ -419,37 +423,10 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
 
       {/* Primary workspace: Recommendation leads on Jira/medium widths (<840px); Diagram + Rail side-by-side at >=840px */}
       <div className={`lb-workspace ${isGraphExpanded ? 'is-expanded' : ''}`}>
-        <div
-          id={narrowGraphId}
-          className={`lb-workspace-diagram ${diagramVisible ? 'is-visible' : 'is-collapsed'}`}
-        >
-          {diagramVisible && (
-            <DependencyGraph
-              nodes={snapshot.nodes}
-              edges={snapshot.edges}
-              rootKey={snapshot.rootKey}
-              edgeMetaById={edgeMetaById}
-              activeLoopTaskIds={activeMetrics.loopTaskIds}
-              readyTaskIdsInPreview={readyTaskIdsInPreview}
-              previewOrder={activeOption?.solution.order ?? result.solutions[0]?.order ?? null}
-              isPreviewing={isPreviewing}
-              isExpanded={isGraphExpanded}
-              onToggleExpand={() => setIsGraphExpanded((prev) => !prev)}
-              layoutDirection={layoutDirection}
-              layoutKey={layoutKey}
-              highlightedEdgeId={highlightedEdgeId}
-              selectedNodeId={selectedNodeId}
-              nodeInspection={nodeInspection}
-              colorMode={colorMode}
-              onHighlightEdge={setHighlightedEdgeId}
-              onSelectNode={setSelectedNodeId}
-            />
-          )}
-        </div>
-
-        <aside className="lb-workspace-rail" aria-label="Recommendation and protection controls">
+        <aside className="lb-workspace-rail" aria-label="Dependency analysis">
           <div className="lb-decision-shell">
             <Alternatives
+              snapshot={snapshot}
               result={result}
               rootKey={snapshot.rootKey}
               nodeMap={nodeMap}
@@ -470,7 +447,38 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
               onHighlightEdge={setHighlightedEdgeId}
               onSelectNode={setSelectedNodeId}
             />
+          </div>
+        </aside>
+        <div
+          id={narrowGraphId}
+          className={`lb-workspace-diagram ${diagramVisible ? 'is-visible' : 'is-collapsed'}`}
+        >
+          {diagramVisible && (
+            <DependencyGraph
+              nodes={snapshot.nodes}
+              edges={snapshot.edges}
+              rootKey={snapshot.rootKey}
+              edgeMetaById={edgeMetaById}
+              activeLoopTaskIds={activeMetrics.loopTaskIds}
+              readyTaskIdsInPreview={readyTaskIdsInPreview}
+              previewOrder={previewOrder}
+              isPreviewing={isPreviewing}
+              isExpanded={isGraphExpanded}
+              onToggleExpand={() => setIsGraphExpanded((prev) => !prev)}
+              layoutDirection={layoutDirection}
+              layoutKey={layoutKey}
+              highlightedEdgeId={highlightedEdgeId}
+              selectedNodeId={selectedNodeId}
+              nodeInspection={nodeInspection}
+              colorMode={colorMode}
+              onHighlightEdge={setHighlightedEdgeId}
+              onSelectNode={setSelectedNodeId}
+            />
+          )}
+        </div>
 
+        {snapshot.edges.length > 0 && (
+          <div className="lb-decision-shell lb-protections">
             <RelationshipList
               edges={snapshot.edges}
               nodeMap={nodeMap}
@@ -483,7 +491,7 @@ export function LoopBreakPanel({ snapshot }: PanelProps) {
               onHighlightEdge={setHighlightedEdgeId}
             />
           </div>
-        </aside>
+        )}
       </div>
     </div>
   );

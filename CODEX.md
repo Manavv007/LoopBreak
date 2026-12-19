@@ -116,3 +116,11 @@ The default test command includes the UI routing suite. The embedded test exerci
 Local verification on Node 24.24.0 passed typechecking, 32 Node tests, the Vite production build and five Chromium tests including axe on the narrow standalone view. Chromium came from a temporary test installation outside the repository. No runtime dependencies, scopes or app ID changed.
 
 Next deploy this revision to development and repeat the live walkthrough from docs/RELEASE.md before any production release.
+
+## Phase 4 · Explain the minimum and its impact
+
+Base 7cb7d71. After the Phase 3 UI handoff, this integration updates the panel and its tests together. For each proposed change, follow a retained return path to prove why keeping that link would leave a cycle. Show at most two distinct example paths for a single shared link. The examples do not enumerate all cycles.
+
+Compare dependency rounds before and after each candidate to distinguish existing roots, newly ready tasks and work that can proceed later. Keep summaries local and omit titles. The production manifest, solver bounds and scanner are unchanged.
+
+Local verification passed typechecking, 38 Node tests and 7 Chromium tests including the production build, a simulated Forge context, clipboard denial, partial coverage, and accessibility checks. The earlier live Jira rehearsal established the one-change, two-change and protected-loop sequence. Repeat the new walkthrough on development after merge, including the real iframe clipboard behavior, before production distribution.

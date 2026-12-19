@@ -1,3 +1,4 @@
+import { compareImpact, explainChanges, type Impact } from './impact.ts';
 import type { Link, Result, Snapshot, Solution, Task } from './contracts';
 
 export type EdgeVisualMeta = {
@@ -37,6 +38,8 @@ export type CandidateOption = {
   removedEdges: Link[];
   orderedTasks: Task[];
   afterMetrics: GraphMetrics;
+  impact: Impact;
+  examples: string[][];
 };
 
 export type ResultSummary = {
@@ -297,15 +300,19 @@ export function buildCandidateOptions(
   const mutableNodes = [...nodes];
   const mutableEdges = [...edges];
   return solutions.map((solution, index) => {
+    const removedEdges = solution.removed
+      .map(id => edgeMap.get(id))
+      .filter((edge): edge is Link => edge !== undefined);
+    const impact = compareImpact(nodes, edges, solution.removed);
     const afterCyclic = computeCyclicIds(mutableNodes, mutableEdges, solution.removed);
     return {
       key: getCandidateKey(solution.removed),
       index,
       solution,
-      removedEdges: solution.removed
-        .map((id) => edgeMap.get(id))
-        .filter((edge): edge is Link => edge !== undefined),
-      orderedTasks: solution.order.map((id) => getTask(nodeMap, id)),
+      removedEdges,
+      examples: explainChanges(edges, removedEdges).flat(),
+      orderedTasks: impact.rounds.flat().map((id) => getTask(nodeMap, id)),
+      impact,
       afterMetrics: computeGraphMetrics(nodes, edges, afterCyclic, solution.removed),
     };
   });

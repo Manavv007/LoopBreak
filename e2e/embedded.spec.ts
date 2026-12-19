@@ -39,12 +39,17 @@ test('embedded scan reads five issues once and computes previews locally', async
   const expected = [1,2,3,4,5].map(n => 'GET LB-' + n);
   expect(reads.sort()).toEqual(expected);
   const headline = panel.locator('.lb-summary-headline');
+  await panel.getByText("See two loops that share this dependency").click();
+  await expect(panel.locator(".lb-proof li")).toHaveText(["LB-1 → LB-2 → LB-3 → LB-1","LB-1 → LB-2 → LB-4 → LB-1"]);
   await expect(headline).toHaveText('1 dependency to revisit');
   await expect(panel.locator(".lb-graph-edge.is-cycle")).not.toHaveCount(0);
   await panel.getByRole("button",{name:"Preview simulation"}).click();
   await expect(panel.getByText("Simulation resolved",{exact:true})).toBeVisible();
   await expect(panel.locator(".lb-graph-edge.is-cycle")).toHaveCount(0);
   await panel.getByRole("button",{name:"Restore original view"}).click();
+  const protection = panel.getByRole("button", {name:/Protect relationships/});
+  await expect(protection).toHaveAttribute("aria-expanded", "false");
+  await protection.click();
   const lock = (from: number, to: number) => panel.getByRole('checkbox', {name: new RegExp('LB-' + from + '.*LB-' + to)});
   await lock(1, 2).check();
   await expect(headline).toHaveText('2 dependencies to revisit');
@@ -120,4 +125,33 @@ test('a stalled Forge context can be retried without stale reads', async ({page}
   await panel.getByRole('button',{name:'Refresh Jira'}).click();
   await expect(panel.getByText(/1 issue · 0 links/)).toBeVisible();
   expect(reads).toBe(1);
+});
+
+test('Jira preview copies only the selected plan and makes no extra requests',async ({page}) => {
+  let reads = 0;
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value:{writeText: async (text: string) => { document.body.dataset.copied = text; }},
+  }));
+  await page.route('**/rest/api/3/issue/**', route => {
+    reads++;
+    const key = new URL(route.request().url()).pathname.split('/').pop()!;
+    return route.fulfill({json:issue(Number(key.slice(3)))});
+  });
+  await page.setContent('<iframe width="800" height="750" src="' + origin + '"></iframe>');
+  const panel = page.frameLocator('iframe');
+  const graph = panel.locator('.lb-workspace-diagram');
+  const locks = panel.getByRole('button',{name:/Protect relationships/});
+  await expect(locks).toBeVisible();
+  expect((await graph.boundingBox())!.y).toBeLessThan((await locks.boundingBox())!.y);
+  await locks.click();
+  await panel.getByRole('checkbox',{name:/LB-1.*LB-2/}).check();
+  await panel.getByRole('radio',{name:/Option 2/}).check();
+  await panel.getByRole('button',{name:'Preview simulation'}).click();
+  await panel.getByRole('button',{name:'Copy summary'}).click();
+  await expect(panel.getByRole('status').filter({hasText:'Copied without task titles'})).toBeVisible();
+  const text = await panel.locator('body').getAttribute('data-copied');
+  expect(text).toContain('Keep protected · LB-1 → LB-2');
+  expect(text).not.toContain('Synthetic task');
+  expect(text).toContain('Jira · LB-1');
+  expect(reads).toBe(5);
 });
